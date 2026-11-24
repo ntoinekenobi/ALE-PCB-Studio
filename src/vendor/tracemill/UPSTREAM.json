@@ -1,0 +1,127 @@
+{
+  "repository": "https://github.com/aazriel/pcbtracemill",
+  "commit": "a0cfd4cc2cec5a5316cdf85a7cbe6c05797f6a34",
+  "license": "MIT",
+  "entryPoints": [
+    "gerber/parser.ts",
+    "excellon/index.ts",
+    "toolpath/isolate.ts",
+    "toolpath/context.ts",
+    "toolpath/moves.ts",
+    "tools/geometry.ts",
+    "post/postProcess.ts",
+    "heightmap/grid.ts",
+    "heightmap/apply.ts"
+  ],
+  "externalImports": [
+    "clipper2-ts",
+    "delaunator"
+  ],
+  "modifications": "None; byte-for-byte source subset",
+  "files": [
+    {
+      "path": "excellon/index.ts",
+      "sha256": "45b400a22af943e93caca71872872e46aef78548a1d1dc0b34ac7b9eb9b82f3e"
+    },
+    {
+      "path": "gcode/interpreter.ts",
+      "sha256": "2f09a78b75ab590e9bc7e5d3302e1692881d3d04c7cee2e695fc3f12da8d69c1"
+    },
+    {
+      "path": "gcode/motionTime.ts",
+      "sha256": "d65c3c3dc388de2b1683e43b0e582150284e18e740934eec69e100da2dc9094d"
+    },
+    {
+      "path": "gcode/tokenize.ts",
+      "sha256": "0bb463455416767fa4f3e88083518ba8de1801fa0ff27aacf6a29373c336a257"
+    },
+    {
+      "path": "geometry/index.ts",
+      "sha256": "e64aacab8438da7f34ba5992bec8514e46c8ec07b69915bd9a3068fcba73ca61"
+    },
+    {
+      "path": "gerber/macro.ts",
+      "sha256": "8620ca3839c192bd8938c2a4963661eb55f5729e53891aebb385878f71a84c12"
+    },
+    {
+      "path": "gerber/parser.ts",
+      "sha256": "3f8c39398a6bd0a8cf6268aa2e52a80c467bed0ded86d8e19637e578c98c7eb7"
+    },
+    {
+      "path": "gerber/shapes.ts",
+      "sha256": "00487dc378c6c0443290c3c3815d3bfca59e53ab52bf7e4dc9ae64cf2884af65"
+    },
+    {
+      "path": "gerber/tokenizer.ts",
+      "sha256": "46b23784855e13eb8ba5d3a869d4e52abaed1d9aeff0e6ce401349c5d37f2627"
+    },
+    {
+      "path": "heightmap/apply.ts",
+      "sha256": "c10300d0c4013812ad355dcc25ff82527e8bdfe2fb638eac0cbd3abb72dbb0c1"
+    },
+    {
+      "path": "heightmap/grid.ts",
+      "sha256": "b47898083e43054c172eef35642604622b8a47045ce4dcf9030e20cbb9ad5686"
+    },
+    {
+      "path": "model/types.ts",
+      "sha256": "7e290b61a89e42e8381447311eab0e08da0e99c66337bfdca2311eef39074ac3"
+    },
+    {
+      "path": "post/dialects.ts",
+      "sha256": "89ee249fa8a9c117490a600c2c95a7040e1c87a9593b021a8096beb72343dd92"
+    },
+    {
+      "path": "post/format.ts",
+      "sha256": "37881067e44c1c1afe92d334c13fe8ec5bd6fa0b2714878f0b0d4afdc94f5ddb"
+    },
+    {
+      "path": "post/postProcess.ts",
+      "sha256": "4ef997904717c5ccca63dda6b9d6d1e56a931c1bfca9da8d22b2fdf137a0130f"
+    },
+    {
+      "path": "post/writer.ts",
+      "sha256": "5570a16589def4fb3b971a06169292168d2df04314ad8a6458e5cac7196ee4cc"
+    },
+    {
+      "path": "toolpath/centerline.ts",
+      "sha256": "54ddb27ebfb53bea11a210bcdff441cff99c1ae34cdc885708131d76efb7935e"
+    },
+    {
+      "path": "toolpath/context.ts",
+      "sha256": "c3c8192a3e2dae2028d498a5e610a374a3043ac3566f1e6cb410eca7266a85a6"
+    },
+    {
+      "path": "toolpath/frame.ts",
+      "sha256": "83b06feaf7139dd4738f511acb817d5bedb0baae51c9f3b5e98f47574bf5c383"
+    },
+    {
+      "path": "toolpath/gaps.ts",
+      "sha256": "268f61b3c3afbc6277c1f18c2e632bff850dc305b566a4322fabc399b3a6262b"
+    },
+    {
+      "path": "toolpath/isolate.ts",
+      "sha256": "2291d002d06b4f0ce5b2f11ddc71ddba94927614706dadf52a6000c1a0cfc254"
+    },
+    {
+      "path": "toolpath/moves.ts",
+      "sha256": "02048b36fabae06e250e4c98695843eb8dfb211a95525a5cbf95557411a79d2c"
+    },
+    {
+      "path": "toolpath/order.ts",
+      "sha256": "f3d772d0a191b9261d7e7693e7e834585e562f42949f308f81da1a795515a6ab"
+    },
+    {
+      "path": "toolpath/pathUtils.ts",
+      "sha256": "8d198687ce30c9e86e54fc4e354184d91053dfdc5fb1f527616d735c32908d7d"
+    },
+    {
+      "path": "toolpath/skip.ts",
+      "sha256": "c1daf975d8e1ddf655b0a89eb0b9b23b77bed7f03f86d1ae89d0f82380854506"
+    },
+    {
+      "path": "tools/geometry.ts",
+      "sha256": "4922bc20a97fdf82f28a740f24f8654228abe664018e1cb6a6d92bd246785aed"
+    }
+  ]
+}

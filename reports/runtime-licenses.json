@@ -1,0 +1,50 @@
+[
+  {
+    "name": "clipper2-ts",
+    "version": "2.0.1-19",
+    "license": "BSL-1.0",
+    "licenseFiles": [
+      "LICENSE"
+    ]
+  },
+  {
+    "name": "delaunator",
+    "version": "5.0.1",
+    "license": "ISC",
+    "licenseFiles": [
+      "LICENSE"
+    ]
+  },
+  {
+    "name": "robust-predicates",
+    "version": "3.0.3",
+    "license": "Unlicense",
+    "licenseFiles": [
+      "LICENSE"
+    ]
+  },
+  {
+    "name": "react",
+    "version": "19.3.1",
+    "license": "MIT",
+    "licenseFiles": [
+      "LICENSE"
+    ]
+  },
+  {
+    "name": "react-dom",
+    "version": "19.3.1",
+    "license": "MIT",
+    "licenseFiles": [
+      "LICENSE"
+    ]
+  },
+  {
+    "name": "scheduler",
+    "version": "0.28.0",
+    "license": "MIT",
+    "licenseFiles": [
+      "LICENSE"
+    ]
+  }
+]

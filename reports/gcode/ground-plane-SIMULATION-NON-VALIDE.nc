@@ -1,0 +1,71 @@
+(ALP-0B SIMULATION ONLY - NOT VALIDATED FOR HARDWARE)
+(Parametres numeriques de test - NE PAS UTILISER SUR CNC)
+(PCB TraceMill G-code - grbl post)
+(Project: ALE ALP-0B)
+(File: ALE_ALP-0B_T1_v-bit-alp-0b.nc)
+(Machine: ALP-0B NUMERICAL ONLY)
+(Date: QUALIFICATION - no hardware validation)
+(Units: mm)
+(Estimated time: 2 min 05 s)
+(Work zero: X0 Y0 at the job origin, Z0 = top of the copper surface)
+(Tools:)
+(#1 30deg V-bit 0.1 mm tip "V-bit ALP-0B" - 10000 rpm)
+(Steps:)
+(1. Isolation ALP-0B [isolate, top, T1])
+G21
+G90 G94 G17
+G0 Z5
+(Tool #1 30deg V-bit 0.1 mm tip "V-bit ALP-0B" must be loaded and Z zeroed on the copper before starting)
+(Step: Isolation ALP-0B [isolate, top side] with tool #1 30deg V-bit 0.1 mm tip "V-bit ALP-0B")
+M3 S10000
+G0 X4.9277 Y4.9435
+G0 Z0.5
+G1 Z-0.1 F30
+G1 X4.9082 Y5 F100
+G1 Y25
+G1 X4.9109 Y25.0222
+G1 X4.9435 Y25.0723
+G1 X5 Y25.0918
+G1 X31
+G1 X31.0222 Y25.0891
+G1 X31.0723 Y25.0565
+G1 X31.0918 Y25
+G1 Y5
+G1 X31.0891 Y4.9778
+G1 X31.0565 Y4.9277
+G1 X31 Y4.9082
+G1 X5
+G1 X4.9778 Y4.9109
+G1 X4.9277 Y4.9435
+G0 Z5
+G0 X11.0918 Y10.0918
+G0 Z0.5
+G1 Z-0.1 F30
+G1 X24.9082 F100
+G1 Y19.9082
+G1 X11.0918
+G1 Y10.0918
+G0 Z5
+G0 X13.9277 Y12.9435
+G0 Z0.5
+G1 Z-0.1 F30
+G1 X13.9082 Y13 F100
+G1 Y17
+G1 X13.9109 Y17.0222
+G1 X13.9435 Y17.0723
+G1 X14 Y17.0918
+G1 X22
+G1 X22.0222 Y17.0891
+G1 X22.0723 Y17.0565
+G1 X22.0918 Y17
+G1 Y13
+G1 X22.0891 Y12.9778
+G1 X22.0565 Y12.9277
+G1 X22 Y12.9082
+G1 X14
+G1 X13.9778 Y12.9109
+G1 X13.9277 Y12.9435
+G0 Z5
+(End of program)
+M5
+M30

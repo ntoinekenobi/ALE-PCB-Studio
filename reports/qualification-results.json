@@ -1,0 +1,205 @@
+{
+  "date": "2026-11-24",
+  "executedAt": "2026-11-24T19:56:46.823Z",
+  "phase": "ALP-0B",
+  "hardwareValidated": false,
+  "environment": {
+    "node": "v24.14.0",
+    "os": "darwin",
+    "architecture": "arm64",
+    "cpu": "Apple M6"
+  },
+  "upstreamCommit": "a0cfd4cc2cec5a5316cdf85a7cbe6c05797f6a34",
+  "clipperVersion": "2.0.1-19",
+  "fixtures": [
+    {
+      "id": "through-hole",
+      "name": "Composants traversants",
+      "expectedBoundsMm": [
+        4,
+        4,
+        16,
+        16
+      ],
+      "measuredBoundsMm": [
+        4,
+        4,
+        16,
+        16
+      ],
+      "maxDimensionErrorMm": 0,
+      "areaMm2": 20.51331840000003,
+      "expectedAreaMm2": null,
+      "holes": 4,
+      "pads": 4,
+      "segments": 131,
+      "cutMovesChecked": 126,
+      "collisions": 0,
+      "minToolCopperClearanceMm": 0.013181075287639732,
+      "gcodeLines": 156,
+      "effectiveDiameterMm": 0.15358983848622454,
+      "minZ": -0.1,
+      "maxZ": 5,
+      "elapsedMs": 8.518250000000023
+    },
+    {
+      "id": "fine-traces",
+      "name": "Pistes fines",
+      "expectedBoundsMm": [
+        5,
+        5,
+        25,
+        5.6
+      ],
+      "measuredBoundsMm": [
+        5,
+        5,
+        25,
+        5.6
+      ],
+      "maxDimensionErrorMm": 0,
+      "areaMm2": 7.999999999999989,
+      "expectedAreaMm2": 8,
+      "holes": 0,
+      "pads": 0,
+      "segments": 39,
+      "cutMovesChecked": 34,
+      "collisions": 0,
+      "minToolCopperClearanceMm": 0.009982156364126998,
+      "gcodeLines": 64,
+      "effectiveDiameterMm": 0.15358983848622454,
+      "minZ": -0.1,
+      "maxZ": 5,
+      "elapsedMs": 0.7472910000000184
+    },
+    {
+      "id": "ground-plane",
+      "name": "Plan de masse",
+      "expectedBoundsMm": [
+        2,
+        2,
+        28,
+        22
+      ],
+      "measuredBoundsMm": [
+        2,
+        2,
+        28,
+        22
+      ],
+      "maxDimensionErrorMm": 0,
+      "areaMm2": 412,
+      "expectedAreaMm2": 412,
+      "holes": 0,
+      "pads": 0,
+      "segments": 47,
+      "cutMovesChecked": 39,
+      "collisions": 0,
+      "minToolCopperClearanceMm": 0.009982156364126998,
+      "gcodeLines": 72,
+      "effectiveDiameterMm": 0.15358983848622454,
+      "minZ": -0.1,
+      "maxZ": 5,
+      "elapsedMs": 0.9405840000000012
+    },
+    {
+      "id": "plated-nonplated",
+      "name": "Trous PTH / NPTH",
+      "expectedBoundsMm": [
+        3.5,
+        3.5,
+        16.5,
+        6.5
+      ],
+      "measuredBoundsMm": [
+        3.5049,
+        3.5012,
+        16.5,
+        6.4988
+      ],
+      "maxDimensionErrorMm": 0.0049000000000001265,
+      "areaMm2": 13.087441479999997,
+      "expectedAreaMm2": null,
+      "holes": 4,
+      "pads": 2,
+      "segments": 133,
+      "cutMovesChecked": 122,
+      "collisions": 0,
+      "minToolCopperClearanceMm": 0.013791009464774726,
+      "gcodeLines": 158,
+      "effectiveDiameterMm": 0.15358983848622454,
+      "minZ": -0.1,
+      "maxZ": 5,
+      "elapsedMs": 4.304458000000011
+    },
+    {
+      "id": "complex-shapes",
+      "name": "Géométries complexes",
+      "expectedBoundsMm": [
+        2,
+        2,
+        30,
+        24
+      ],
+      "measuredBoundsMm": [
+        2,
+        2,
+        30,
+        24
+      ],
+      "maxDimensionErrorMm": 0,
+      "areaMm2": 79.11804402500005,
+      "expectedAreaMm2": null,
+      "holes": 0,
+      "pads": 3,
+      "segments": 282,
+      "cutMovesChecked": 259,
+      "collisions": 0,
+      "minToolCopperClearanceMm": 0.009974444289825718,
+      "gcodeLines": 307,
+      "effectiveDiameterMm": 0.15358983848622454,
+      "minZ": -0.1,
+      "maxZ": 5,
+      "elapsedMs": 8.455040999999994
+    }
+  ],
+  "benchmark": {
+    "fixture": "benchmark-300-pads.gbr",
+    "pads": 300,
+    "vertices": 7785,
+    "segments": 13349,
+    "collisions": 0,
+    "runs": 5,
+    "includes": "parse + isolation + post + independent full-radius segment checks",
+    "totalMs": [
+      1343.434459,
+      1296.855,
+      1300.4311669999997,
+      1311.3397089999999,
+      1300.967458
+    ],
+    "medianTotalMs": 1300.967458,
+    "unionOffsetMs": [
+      5.977915999999823,
+      5.882040999999845,
+      6.175208999999995,
+      5.7137919999995574,
+      5.555707999999868
+    ],
+    "medianUnionOffsetMs": 5.882040999999845,
+    "heapUsedBytes": 103415736
+  },
+  "syntheticHeight": {
+    "checked": 248,
+    "maxEndpointErrorMm": 0.00004985164220000504,
+    "maxMidpointErrorMm": 0.0000467737865499987,
+    "originalSegments": 131,
+    "compensatedSegments": 255
+  },
+  "limits": {
+    "gridMm": 0.0001,
+    "observedCollapsedWidthMm": 0.00004,
+    "softwareCoordinateBoundMm": 1000,
+    "negativeGapMm": 0.04
+  }
+}

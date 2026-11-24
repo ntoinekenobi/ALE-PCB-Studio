@@ -1,0 +1,65 @@
+# Adaptateur CAM ALP-0B
+
+24 novembre 2026. Interface d’adaptation documentée pour garder la bibliothèque remplaçable sans importer ses types dans l’interface React.
+
+## Frontières
+
+```mermaid
+flowchart LR
+  UI[React / Canvas / SVG] --> DTO[Contrats ALE]
+  DTO --> W[Worker CAM annulable]
+  W --> A[Adaptateur TraceMill]
+  A --> T[26 modules purs TraceMill]
+  T --> C[clipper2-ts / delaunator]
+  A --> V[Analyseur G-Code ALE]
+  V --> D[Distance outil / cuivre indépendante]
+  D --> UI
+```
+
+`src/cam/contracts.ts` définit les DTO sérialisables : `SourceFile`, `VBit`, `Board`, `CamRequest`, `CamResult`, `Analysis` et `Segment`. Coordonnées et longueurs en mm, angle total en degrés, profondeur positive dans la demande et Z négatif dans le programme.
+
+| Entrée / sortie | Contrat |
+| --- | --- |
+| `SourceFile` | `{ name, text }`, contenu local uniquement |
+| `VBit` | `{ angle, tipDiameter, depth, passes }` |
+| `calculate({ gerber, drills, tool })` | Fonction synchrone pure côté CAM ; aucune entrée/sortie système |
+| `CamRequest` | Demande précédente plus identifiant `id` de génération |
+| `CamResult` | Cuivre normalisé, perçages, outil, diamètre, G-Code, segments relus, collisions, problèmes, warnings, temps et `exportAllowed` |
+| Réponse worker | `{id, result}` ou `{id, error}` ; aucune instance de classe traversant le worker |
+
+L’adaptateur expose aussi `parseCopper`, `parseDrill`, `makeVBit` pour les tests. Seul `src/cam/` peut importer les sources vendor dans le code applicatif. Le contrôle indépendant peut importer les types ALE, jamais le calcul vendor ou Clipper. Les tests de qualification peuvent appeler les API amont pour les caractériser.
+
+## Pipeline et profil accepté
+
+1. Vérifier taille, unités, format, expansion step-and-repeat, puis appeler les parseurs amont.
+2. Refuser tous les avertissements d’import, les coordonnées non finies/hors domaine, les rainures Excellon et le cuivre vide.
+3. Normaliser les polygones et déplacer le minimum XY du cuivre en (5,5) mm. Appliquer exactement la même translation aux perçages et problèmes CAM. Les bornes avant déplacement servent aux mesures de qualification.
+4. Construire un contexte d’isolation simple face : `smart:false`, aucune zone inaccessible ignorée, une à quatre passes latérales et recouvrement 50 %. Ajouter 0,015 mm de marge numérique pour absorber polygonisation/arrondi dans le domaine testé.
+5. Générer les parcours et le programme GRBL par outil, sans arcs, cycles, changement d’outil ni palpage.
+6. Relire le texte final avec l’analyseur ALE, vérifier l’enveloppe du brut numérique puis le rayon complet contre le cuivre.
+7. N’autoriser l’export que sans collision, avertissement ou problème CAM. Le G-Code reste consultable pour diagnostic ; son export est marqué non validé pour le matériel.
+
+Limites du prototype : fichier ≤ 1 000 000 octets, 30 000 séparations de commandes, 100 000 sommets, cuivre ≤ 200 mm d’étendue, coordonnées dans ±1000 mm, programme ≤ 100 000 mouvements. L’interface accepte au plus huit fichiers, dont un seul Gerber cuivre. Angle 5–120°, extrémité 0,01–1 mm, profondeur 0,01–0,30 mm, passes entières 1–4 ; un diamètre effectif dépassant le corps de 3,175 mm est refusé. Ces bornes d’acceptation ne signifient pas que toutes leurs combinaisons ont été testées.
+
+Le parseur Gerber est restreint aux déclarations explicites `%MOMM*%` / `%MOIN*%` et au format absolu `%FS...AX..Y..*%`. Excellon exige `METRIC` ou `INCH` et un format explicite. Certains fichiers valides mais implicites sont donc volontairement refusés. Le statut PTH/NPTH provient des métadonnées ou conventions reconnues par l’amont, pas d’une observation physique.
+
+## Cycle de vie du worker
+
+Un worker neuf est créé pour chaque calcul. Modifier l’outil, changer de source ou annuler invalide le résultat et termine le worker précédent. Chaque message porte un identifiant ; les messages d’une génération périmée sont ignorés. Un budget de 30 secondes interrompt le worker en cas de calcul excessif. Aucun ancien G-Code ne reste exportable après modification des paramètres.
+
+Les limites post-parsing ne préviennent pas à elles seules toute consommation mémoire par un fichier malveillant ; la limite de taille, le refus préalable de step-and-repeat et le worker réduisent ce risque sans garantir une protection complète. Le worker est un mécanisme de calcul et d’annulation, pas une frontière de sécurité système.
+
+## Extraction et maintenance amont
+
+Le [manifeste UPSTREAM](src/vendor/tracemill/UPSTREAM.json) fixe dépôt, commit, points d’entrée, fermeture des imports, dépendances externes et SHA-256. Le script `scripts/vendor-tracemill.py` refuse toute révision différente du commit approuvé. Il ne lance aucun script amont et conserve la licence MIT.
+
+Pour reproduire l’extraction, cloner le dépôt officiel dans un répertoire séparé, faire un checkout du commit fixé, puis :
+
+```sh
+python3 scripts/vendor-tracemill.py /chemin/vers/pcbtracemill
+npm run check
+```
+
+Pour une mise à jour future : examiner le diff des fichiers concernés et de leurs dépendances, revoir licence et périmètre, modifier explicitement le commit épinglé, réextraire, contrôler les fichiers devenus inutiles et relancer toute la qualification. Ne jamais modifier silencieusement les fichiers vendor : préférer un correctif dans l’adaptateur ou une modification amont versionnée et documentée.
+
+La compensation synthétique est isolée dans `src/cam/synthetic-height.ts`, importée uniquement par les tests et le script de mesures. Elle ne fait pas partie du chemin UI/worker d’export normal. La chaîne de provenance synthétique est un verrou fonctionnel de test, pas un mécanisme d’authentification d’une future carte réelle.

@@ -1,0 +1,74 @@
+[
+  {
+    "id": "through-hole",
+    "name": "Composants traversants",
+    "description": "4 pastilles, 2 pistes, 4 perçages PTH",
+    "bounds": [
+      4,
+      4,
+      16,
+      16
+    ],
+    "drills": [
+      "through-hole-PTH.drl"
+    ],
+    "holes": 4
+  },
+  {
+    "id": "fine-traces",
+    "name": "Pistes fines",
+    "description": "Pistes de 0,20 mm ; intervalle de 0,20 mm",
+    "bounds": [
+      5,
+      5,
+      25,
+      5.6
+    ],
+    "area": 8,
+    "drills": [],
+    "holes": 0
+  },
+  {
+    "id": "ground-plane",
+    "name": "Plan de masse",
+    "description": "Polarités, évidement et îlot cuivre imbriqué",
+    "bounds": [
+      2,
+      2,
+      28,
+      22
+    ],
+    "area": 412,
+    "drills": [],
+    "holes": 0
+  },
+  {
+    "id": "plated-nonplated",
+    "name": "Trous PTH / NPTH",
+    "description": "2 trous métallisés et 2 trous non métallisés",
+    "bounds": [
+      3.5,
+      3.5,
+      16.5,
+      6.5
+    ],
+    "drills": [
+      "mixed-PTH.drl",
+      "mixed-NPTH.drl"
+    ],
+    "holes": 4
+  },
+  {
+    "id": "complex-shapes",
+    "name": "Géométries complexes",
+    "description": "Macro tournée, arc, oblong, polygone et angle aigu",
+    "bounds": [
+      2,
+      2,
+      30,
+      24
+    ],
+    "drills": [],
+    "holes": 0
+  }
+]

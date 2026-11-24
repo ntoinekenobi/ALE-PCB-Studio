@@ -1,0 +1,40 @@
+{
+  "name": "ale-pcb-studio-alp0b",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "npm run licenses && tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "check": "tsc --noEmit && node scripts/check-boundaries.mjs",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "report": "node --import tsx scripts/qualify.ts",
+    "qualify": "npm run check && npm test && npm run build && npm run report && npm run test:e2e",
+    "fixtures": "python3 scripts/generate-fixtures.py",
+    "licenses": "node scripts/collect-licenses.mjs"
+  },
+  "dependencies": {
+    "clipper2-ts": "2.0.1-19",
+    "delaunator": "5.0.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/delaunator": "5.0.3",
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.1",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vite": "8.3.8",
+    "vitest": "5.1.1"
+  }
+}

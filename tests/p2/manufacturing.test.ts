@@ -8,12 +8,14 @@ import {
 } from "../../src/cam/workshop-adapter";
 import { detectKinds } from "../../src/project/detection";
 import {
+  CNCFRAISES_T02_ID,
   createOperation,
   newProject,
   type Layer,
   type OperationKind,
   type Project,
 } from "../../src/project/model";
+import { prepareManufacturingChain } from "../../src/project/manufacturing-chain";
 import { synchronizeOperationSides } from "../../src/project/transforms";
 import { makeZip } from "../../src/project/zip";
 
@@ -180,6 +182,20 @@ describe("P2 coupon KiCad et transformations", () => {
 });
 
 describe("P2 perçage, découpe et lot d’usinage", () => {
+  it("prépare la chaîne commune PTH, NPTH, découpe intérieure puis extérieure", () => {
+    const project = coupon(),
+      imported = importLayers(project.layers);
+    project.operations = prepareManufacturingChain(project, imported.geometry);
+    const labels = project.operations.map((operation) => operation.name);
+    expect(labels[0]).toMatch(/Isolation/);
+    expect(labels.filter((label) => /Perçage PTH/.test(label))).toHaveLength(3);
+    expect(labels.filter((label) => /Perçage NPTH/.test(label))).toHaveLength(1);
+    expect(labels.at(-2)).toMatch(/Découpe intérieure/);
+    expect(labels.at(-1)).toMatch(/Découpe extérieure.*dernier/);
+    expect(project.operations.at(-1)?.params.cutSide).toBe("outer");
+    expect(new Set(project.operations.map((operation) => operation.side))).toEqual(new Set(["top"]));
+  });
+
   it("perce un diamètre par outil avec G0/G1 explicites et sans cycle fixe", () => {
     const project = coupon(),
       operation = add(project, "drill", "drill", 0.8);
@@ -192,6 +208,21 @@ describe("P2 perçage, découpe et lot d’usinage", () => {
     expect(result.cam.gcode).not.toMatch(/\bG8[13]\b/);
     expect(result.cam.gcode).toContain("F25");
     expect(result.cam.exportAllowed).toBe(true);
+  });
+
+  it("autorise explicitement T02 à diamètre exact et génère un perçage par étapes", () => {
+    const project = coupon(),
+      operation = add(project, "drill", "drill", 1);
+    operation.toolId = CNCFRAISES_T02_ID;
+    operation.params.depth = 1.7;
+    operation.params.martyrPenetration = 0.1;
+    operation.params.peckDepth = 0.5;
+    const result = calculateWorkshop(project, operation.id);
+    expect(result.cam.gcode).not.toMatch(/\bG8[13]\b/);
+    expect(result.cam.gcode.match(/G1 Z-/g)?.length).toBeGreaterThan(3);
+    expect(result.geometryReport.join(" ")).toMatch(/expérimentale/i);
+    operation.params.targetDiameter = 0.8;
+    expect(() => calculateWorkshop(project, operation.id)).toThrow(/diamètre/i);
   });
 
   it("perce aussi les trous non métallisés avec leur foret dédié", () => {

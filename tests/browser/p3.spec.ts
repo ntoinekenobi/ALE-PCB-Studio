@@ -14,7 +14,7 @@ test("P3 analyse et simule successivement les six programmes P2", async ({ page 
   await expect(page.getByLabel("Programme G-Code analysé").locator("option")).toHaveCount(6);
   await expect(page.getByText("Analyse compatible", { exact: true })).toBeVisible();
   await expect(page.getByText(/0 erreur\(s\)/)).toBeVisible();
-  await page.getByLabel("Enchaîner les opérations").check();
+  await page.getByLabel("Enchaîner uniquement la simulation").check();
   await page.getByRole("button", { name: "Lire", exact: true }).click();
   await expect(page.getByLabel("Lignes du G-Code").locator(".active")).toBeVisible();
   await page.getByRole("button", { name: "Connecter le simulateur", exact: true }).click();

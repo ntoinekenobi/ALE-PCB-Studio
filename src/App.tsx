@@ -44,6 +44,7 @@ import { Modal } from "./workshop/Modal";
 import { ToolLibrary } from "./workshop/ToolLibrary";
 import { kindLabel, t } from "./i18n/fr";
 import { makeZip } from "./project/zip";
+import { prepareManufacturingChain } from "./project/manufacturing-chain";
 import {
   MachineWorkspace,
   type MachineProgramInput,
@@ -55,6 +56,14 @@ type Message = {
   level: "info" | "warning" | "error";
   text: string;
 };
+type OperationSummary = {
+  fingerprint: string;
+  pathCount: number;
+  estimatedSeconds: number;
+  ready: boolean;
+  error?: string;
+};
+type ExecutionState = "pending" | "completed" | "failed" | "interrupted";
 type Dialog = "open" | "tools" | "settings" | "export" | null;
 const textError = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const frP2Labels: Record<keyof Machining, string> = {
@@ -63,6 +72,8 @@ const frP2Labels: Record<keyof Machining, string> = {
   width: "Largeur d’isolation souhaitée",
   stepDown: "Profondeur maximale par passe",
   targetDiameter: "Diamètre Excellon",
+  martyrPenetration: "Pénétration dans le martyr",
+  peckDepth: "Profondeur par étape · 0 = direct",
   tabCount: "Nombre d’attaches",
   tabWidth: "Largeur des attaches",
   tabHeight: "Hauteur de matière des attaches",
@@ -123,7 +134,13 @@ export default function App() {
   const [newOperationKind, setNewOperationKind] =
     useState<OperationKind>("isolation");
   const [machineOpen, setMachineOpen] = useState(false),
-    [machinePrograms, setMachinePrograms] = useState<MachineProgramInput[]>([]);
+    [machinePrograms, setMachinePrograms] = useState<MachineProgramInput[]>([]),
+    [operationSummaries, setOperationSummaries] = useState<
+      Record<string, OperationSummary>
+    >({}),
+    [executionStates, setExecutionStates] = useState<
+      Record<string, ExecutionState>
+    >({});
   const filesInput = useRef<HTMLInputElement>(null),
     projectInput = useRef<HTMLInputElement>(null),
     dragDepth = useRef(0);
@@ -155,7 +172,10 @@ export default function App() {
     if (changed) setDirty(true);
   }
   function edit(update: (p: Project) => Project, affectsCAM = true) {
-    if (affectsCAM) invalidate();
+    if (affectsCAM) {
+      invalidate();
+      setExecutionStates({});
+    }
     let next = update(current.current);
     if (affectsCAM && next.autoLevel.map && projectPhysicalFingerprint(next) !== next.autoLevel.map.referenceFingerprint)
       next = { ...next, autoLevel: { map: invalidateHeightMap(next.autoLevel.map, "Projet, plaque ou paramètres d’usinage modifiés"), compensatedPrograms: [] } };
@@ -450,6 +470,25 @@ export default function App() {
       });
       if (ticket !== job.current) return;
       setCalculated({ fingerprint: key, value });
+      setOperationSummaries((summaries) => ({
+        ...summaries,
+        [selected.id]: {
+          fingerprint: key,
+          pathCount:
+            selected.kind === "drill"
+              ? value.cam.board.drills.length
+              : value.cam.analysis.segments.filter(
+                  (segment) =>
+                    !segment.rapid &&
+                    Math.min(segment.from.z, segment.to.z) < 0,
+                ).length,
+          estimatedSeconds: value.estimatedSeconds,
+          ready: value.cam.exportAllowed,
+          error: value.cam.exportAllowed
+            ? undefined
+            : value.cam.warnings[0] ?? "Contrôle géométrique bloquant",
+        },
+      }));
       setBusy(null);
       notify(
         value.cam.exportAllowed
@@ -686,80 +725,128 @@ export default function App() {
       }
     }
   }
-  async function openMachineWorkspace() {
+  async function preparePrograms(
+    preparedProject = current.current,
+    openAfter = false,
+  ) {
     stop();
     const ticket = job.current;
     setBusy("package");
-    try {
-      let programs: MachineProgramInput[] = [];
-      if (current.current.operations.length) {
-        const bundle = await worker.current.run<ManufacturingPackage>({
-          type: "package",
-          project: current.current,
+    const programs: MachineProgramInput[] = [];
+    const summaries: Record<string, OperationSummary> = {
+      ...operationSummaries,
+    };
+    for (const operation of preparedProject.operations) {
+      const fingerprint = operationFingerprint(preparedProject, operation);
+      const selectedTool = preparedProject.tools.find(
+        (candidate) => candidate.id === operation.toolId,
+      );
+      try {
+        const value = await worker.current.run<WorkshopResult>({
+          type: "calculate",
+          project: preparedProject,
+          operationId: operation.id,
         });
-        programs = bundle.programs.map((program) => {
-          const operation = current.current.operations.find(
-              (candidate) => candidate.id === program.operationId,
-            ),
-            tool = current.current.tools.find(
-              (candidate) => candidate.id === operation?.toolId,
-            );
-          return {
-            name: program.fileName,
-            text: program.gcode,
-            toolDiameter: tool?.diameter ?? 1,
-            toolId: program.toolId,
-            toolAngle: tool?.angle ?? 0,
-            toolTipDiameter: tool?.tipDiameter ?? 0,
-            kind: program.kind,
-          };
+        if (ticket !== job.current) return;
+        const pathCount =
+          operation.kind === "drill"
+            ? value.cam.board.drills.length
+            : value.cam.analysis.segments.filter(
+                (segment) =>
+                  !segment.rapid &&
+                  Math.min(segment.from.z, segment.to.z) < 0,
+              ).length;
+        summaries[operation.id] = {
+          fingerprint,
+          pathCount,
+          estimatedSeconds: value.estimatedSeconds,
+          ready: value.cam.exportAllowed,
+          error: value.cam.exportAllowed
+            ? undefined
+            : value.cam.warnings[0] ?? "Contrôle géométrique bloquant",
+        };
+        programs.push({
+          operationId: operation.id,
+          operationName: operation.name,
+          name: value.programName,
+          text: value.cam.gcode,
+          toolDiameter: selectedTool?.diameter ?? 1,
+          toolId: operation.toolId,
+          toolName: selectedTool?.name ?? "Outil absent",
+          toolKind: selectedTool?.kind,
+          toolReference: selectedTool?.reference,
+          toolAngle: selectedTool?.angle ?? 0,
+          toolTipDiameter: selectedTool?.tipDiameter ?? 0,
+          kind: operation.kind,
+          cutSide: operation.params.cutSide,
+          targetDiameter: operation.params.targetDiameter,
+          pathCount,
+          estimatedSeconds: value.estimatedSeconds,
+          parameters: operation.params,
+          blockedReason: value.cam.exportAllowed
+            ? undefined
+            : summaries[operation.id].error,
         });
-      } else if (result) {
-        programs = [
-          {
-            name: result.programName,
-            text: result.cam.gcode,
-            toolDiameter: result.cam.diameter,
-            toolId: tool?.id ?? "unknown",
-            toolAngle: tool?.angle ?? 0,
-            toolTipDiameter: tool?.tipDiameter ?? 0,
-            kind: op?.kind ?? "isolation",
-          },
-        ];
+      } catch (error) {
+        const reason = textError(error);
+        summaries[operation.id] = {
+          fingerprint,
+          pathCount: 0,
+          estimatedSeconds: 0,
+          ready: false,
+          error: reason,
+        };
+        programs.push({
+          operationId: operation.id,
+          operationName: operation.name,
+          name: operation.name,
+          text: "",
+          toolDiameter: selectedTool?.diameter ?? 1,
+          toolId: operation.toolId,
+          toolName: selectedTool?.name ?? "Outil absent",
+          toolKind: selectedTool?.kind,
+          toolReference: selectedTool?.reference,
+          kind: operation.kind,
+          cutSide: operation.params.cutSide,
+          targetDiameter: operation.params.targetDiameter,
+          pathCount: 0,
+          estimatedSeconds: 0,
+          parameters: operation.params,
+          blockedReason: reason,
+        });
       }
-      if (ticket !== job.current) return;
-      setMachinePrograms(programs);
-      setMachineOpen(true);
-      setBusy(null);
-      notify(
-        programs.length
-          ? `${programs.length} programme(s) chargé(s) dans la machine virtuelle.`
-          : "Espace Machine ouvert sans programme.",
-      );
-    } catch (error) {
-      if (ticket !== job.current) return;
-      setMachinePrograms(
-        result
-          ? [
-              {
-                name: result.programName,
-                text: result.cam.gcode,
-                toolDiameter: result.cam.diameter,
-                toolId: tool?.id ?? "unknown",
-                toolAngle: tool?.angle ?? 0,
-                toolTipDiameter: tool?.tipDiameter ?? 0,
-                kind: op?.kind ?? "isolation",
-              },
-            ]
-          : [],
-      );
-      setMachineOpen(true);
-      setBusy(null);
-      notify(
-        `Lot non chargé dans la machine virtuelle : ${textError(error)}`,
-        "warning",
-      );
     }
+    if (ticket !== job.current) return;
+    setOperationSummaries(summaries);
+    setMachinePrograms(programs);
+    setBusy(null);
+    if (openAfter) setMachineOpen(true);
+    const ready = programs.filter((program) => !program.blockedReason).length;
+    notify(
+      `${ready}/${programs.length} opération(s) préparée(s) dans le référentiel commun.`,
+      ready === programs.length ? "info" : "warning",
+    );
+  }
+  async function prepareCompleteManufacturing() {
+    const operations = prepareManufacturingChain(current.current, geometry);
+    const next = {
+      ...current.current,
+      operations,
+      selectedOperation:
+        operations.find((operation) => operation.kind === "isolation")?.id ??
+        operations[0]?.id ??
+        "",
+    };
+    edit(() => next);
+    setExecutionStates(
+      Object.fromEntries(
+        operations.map((operation) => [operation.id, "pending"]),
+      ),
+    );
+    await preparePrograms(next, false);
+  }
+  async function openMachineWorkspace() {
+    await preparePrograms(current.current, true);
   }
   function resize(
     event: React.PointerEvent<HTMLDivElement>,
@@ -873,7 +960,7 @@ export default function App() {
         </div>
         <div className="mode-pill">
           <i />
-          {machineOpen ? "Local · P6 gravure" : t("simulation")}
+          {machineOpen ? "Local · P6 fabrication" : t("simulation")}
         </div>
       </header>
       <nav className="command-bar" aria-label="Actions du projet">
@@ -941,7 +1028,7 @@ export default function App() {
         <span className="validated-phase" title="Jalon logiciel validé">P3</span>
         <span className="validated-phase" title="Jalon fabrication simulée validé">P2</span>
         <strong>{t("hardwareWarning")}</strong>
-        <span>Isolation P6 autorisée sous confirmations · broche interdite pendant le palpage · perçage et découpe réels bloqués</span>
+        <span>Isolation, perçage et découpe autorisés séparément sous confirmations · broche interdite pendant le palpage</span>
       </div>
       {machineOpen && (
         <MachineWorkspace
@@ -949,7 +1036,11 @@ export default function App() {
           manufacturing={project.manufacturing}
           autoLevel={project.autoLevel}
           referenceFingerprint={projectPhysicalFingerprint(project)}
+          initialExecutionStates={executionStates}
           onAutoLevelChange={(autoLevel) => edit((value) => ({ ...value, autoLevel }), false)}
+          onExecutionChange={(operationId, state) =>
+            setExecutionStates((values) => ({ ...values, [operationId]: state }))
+          }
           onClose={() => setMachineOpen(false)}
         />
       )}
@@ -1075,22 +1166,48 @@ export default function App() {
               ＋
             </button>
           </div>
+          <button
+            className="full-width manufacturing-chain-button"
+            disabled={!!busy || !project.layers.some((layer) => layer.kind === "top" || layer.kind === "bottom")}
+            onClick={() => void prepareCompleteManufacturing()}
+          >
+            Préparer toute la fabrication
+          </button>
           <div className="operation-list">
-            {project.operations.map((o, index) => (
+            {project.operations.map((o, index) => {
+              const selectedTool = project.tools.find(
+                (candidate) => candidate.id === o.toolId,
+              );
+              const summary = operationSummaries[o.id];
+              const currentSummary =
+                summary?.fingerprint === operationFingerprint(project, o)
+                  ? summary
+                  : undefined;
+              const execution = executionStates[o.id] ?? "pending";
+              return (
               <div className={o.id === op?.id ? "selected" : ""} key={o.id}>
                 <button
                   aria-label={`Sélectionner ${o.name}`}
                   aria-pressed={o.id === op?.id}
                   onClick={() =>
-                    edit((p) => ({ ...p, selectedOperation: o.id }))
+                    edit((p) => ({ ...p, selectedOperation: o.id }), false)
                   }
                 >
                   <span>{String(index + 1).padStart(2, "0")}</span>
                   <strong>{o.name}</strong>
                   <small>
-                    {o.kind} · {o.side} ·{" "}
-                    {project.tools.find((t) => t.id === o.toolId)?.name ??
-                      "Outil absent"}
+                    {selectedTool?.name ?? "Outil absent"} · {o.side}
+                  </small>
+                  <small>
+                    {o.kind === "drill"
+                      ? `Ø${o.params.targetDiameter.toFixed(3)} mm · profondeur ${o.params.depth.toFixed(2)} mm`
+                      : `profondeur ${o.params.depth.toFixed(2)} mm · avance ${o.params.feedXY} mm/min`}
+                  </small>
+                  <small>
+                    {currentSummary
+                      ? `${currentSummary.pathCount} ${o.kind === "drill" ? "trou(s)" : "trajectoire(s)"} · ${Math.ceil(currentSummary.estimatedSeconds)} s · ${currentSummary.ready ? "prête" : "bloquée"}`
+                      : "À calculer"}
+                    {` · exécution ${execution === "completed" ? "terminée" : execution === "failed" ? "échouée" : execution === "interrupted" ? "interrompue" : "en attente"}`}
                   </small>
                 </button>
                 <button
@@ -1115,7 +1232,8 @@ export default function App() {
                   ×
                 </button>
               </div>
-            ))}
+              );
+            })}
           </div>
           <button className="full-width" onClick={() => setDialog("tools")}>
             {t("tools")}
@@ -1311,7 +1429,7 @@ export default function App() {
                   aria-label={t("selectedOperation")}
                   value={op.id}
                   onChange={(e) =>
-                    edit((p) => ({ ...p, selectedOperation: e.target.value }))
+                    edit((p) => ({ ...p, selectedOperation: e.target.value }), false)
                   }
                 >
                   {project.operations.map((o) => (
@@ -1492,6 +1610,8 @@ export default function App() {
                       ? [
                           "targetDiameter",
                           "depth",
+                          "martyrPenetration",
+                          "peckDepth",
                           "feedZ",
                           "spindle",
                           "safeZ",
@@ -1542,9 +1662,28 @@ export default function App() {
                             ? params[key]
                             : ""
                         }
-                        onChange={(e) =>
-                          updateParams(key, e.target.valueAsNumber)
-                        }
+                        onChange={(e) => {
+                          const value = e.target.valueAsNumber;
+                          if (key === "martyrPenetration")
+                            edit((p) => ({
+                              ...p,
+                              operations: p.operations.map((operation) =>
+                                operation.id === p.selectedOperation
+                                  ? {
+                                      ...operation,
+                                      params: {
+                                        ...operation.params,
+                                        martyrPenetration: value,
+                                        depth:
+                                          p.manufacturing.stockThickness +
+                                          value,
+                                      },
+                                    }
+                                  : operation,
+                              ),
+                            }));
+                          else updateParams(key, value);
+                        }}
                       />
                       <span>
                         {key === "spindle"

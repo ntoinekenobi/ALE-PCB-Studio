@@ -636,6 +636,28 @@ test("un Gerber renommé crée son isolation dès que son rôle B.Cu est identif
   await expect(page.getByLabel("Couche de l’opération")).toHaveValue(/.+/);
 });
 
+test("prépare un vrai jeu simple face importé dans un référentiel commun jusqu’à la découpe extérieure", async ({ page }) => {
+  await page.goto("/");
+  const p2 = (name: string) => path.resolve("public/fixtures/p2", name);
+  await page.getByLabel("Importer Gerber et Excellon", { exact: true }).setInputFiles([
+    { name: "Cuivre_CNC.gbr", mimeType: "text/plain", buffer: await fs.readFile(p2("coupon-B_Cu.gbr")) },
+    { name: "Percages_CNC-PTH.drl", mimeType: "text/plain", buffer: await fs.readFile(p2("coupon-PTH.drl")) },
+    { name: "Percages_CNC-NPTH.drl", mimeType: "text/plain", buffer: await fs.readFile(p2("coupon-NPTH.drl")) },
+    { name: "Carte-Edge_Cuts.gbr", mimeType: "text/plain", buffer: await fs.readFile(p2("coupon-Edge_Cuts.gbr")) },
+  ]);
+  await page.getByLabel("Rôle Cuivre_CNC.gbr").selectOption("bottom");
+  await page.getByRole("button", { name: "Préparer toute la fabrication", exact: true }).click();
+  await expect(page.locator(".operation-list > div")).toHaveCount(7, { timeout: 20_000 });
+  const operations = page.locator(".operation-list > div");
+  await expect(operations.nth(0)).toContainText("Isolation");
+  await expect(operations.nth(1)).toContainText("Perçage PTH");
+  await expect(operations.nth(4)).toContainText("Perçage NPTH");
+  await expect(operations.nth(5)).toContainText("Découpe intérieure");
+  await expect(operations.nth(6)).toContainText("Découpe extérieure · toujours en dernier");
+  await expect(operations.nth(0)).toContainText(/trajectoire.*prête/);
+  await expect(operations.nth(1)).toContainText(/trou.*prête/);
+});
+
 test("P1 calcul local sans origines distantes, interface étroite sans débordement", async ({
   page,
   context,

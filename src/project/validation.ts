@@ -100,6 +100,12 @@ export function validateParams(value: unknown): Machining {
       0.1,
       10,
     ),
+    martyrPenetration: num(
+      p.martyrPenetration ?? DEFAULT_PARAMS.martyrPenetration,
+      0,
+      2,
+    ),
+    peckDepth: num(p.peckDepth ?? DEFAULT_PARAMS.peckDepth, 0, 5),
     tabCount,
     tabWidth: num(p.tabWidth ?? DEFAULT_PARAMS.tabWidth, 0.5, 20),
     tabHeight: num(p.tabHeight ?? DEFAULT_PARAMS.tabHeight, 0.1, 2),

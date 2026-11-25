@@ -10,7 +10,14 @@ Date logicielle : 25 novembre 2026. Branche : `codex/p6-real-pcb-manufacturing`.
 - invalidation de l’armement et des références après erreur, alarme, reset, déconnexion ou échec d’écriture USB ;
 - commande manuelle M3/M5 avec confirmation du retrait des pinces et accès à la coupure physique ;
 - sélection explicite du G-Code original ou compensé ;
-- exécution réelle limitée à l’opération d’isolation avec carte Auto-Level valide ;
+- exécution réelle séparée de l’isolation, du perçage et de la découpe ;
+- ordre de fabrication intégré : isolation, PTH, NPTH, découpe intérieure, découpe extérieure ;
+- transformation, placement, contour et origine XY communs, sans recentrage des Excellon ;
+- regroupement des trous par diamètre exact et sélection d’un outil par opération ;
+- perçage direct ou par étapes en G0/G1, sans cycle fixe GRBL ;
+- usage expérimental d’une fraise coupe au centre seulement après confirmation et diamètre exact ;
+- changement manuel d’outil par M5 et dégagement Z uniquement, avec nouvelle référence Z sur une zone fixe protégée ;
+- verrouillage de la découpe extérieure jusqu’à la fin des opérations précédentes ;
 - parcours à vide avec broche neutralisée et décalage Z positif ;
 - refus défensif des commandes `$`, G10, G28 et G30 dans un programme réel ;
 - analyse des limites connues, de la plaque brute et des zones de fixation avant chargement.
@@ -18,12 +25,12 @@ Date logicielle : 25 novembre 2026. Branche : `codex/p6-real-pcb-manufacturing`.
 ## Validation logicielle
 
 - `npm run check` : réussi ; frontières du moteur et Web Serial intactes ;
-- `npm test` : 127/127 ;
+- `npm test` : 131/131 ;
 - `npm run build` : réussi ;
-- Playwright production : 33/33 ;
-- Playwright développement : 33/33.
+- Playwright production : 34/34 ;
+- Playwright développement : 34/34.
 
-Les tests P6 vérifient le relèvement Z et la neutralisation de broche, le refus des Z relatifs, la temporisation de stabilisation, les confirmations obligatoires, le streaming réel mocké, l’état final `Idle`, M3/M5 et le désarmement sur erreur. La non-régression couvre aussi l’import direct F.Cu/B.Cu, les miroirs horizontal et vertical, l’alignement cuivre/perçages/contour et les trois vues géométriques. Les tests navigateur utilisent exclusivement un port Web Serial simulé. Codex n’a contacté aucune CNC.
+Les tests P6 vérifient le relèvement Z et la neutralisation de broche, les confirmations obligatoires, le streaming réel mocké, l’état final `Idle`, M3/M5 et le désarmement sur erreur. Ils couvrent également T02 à Ø1,000 mm exact, le peck drilling sans G81/G83, le refus d’une substitution de diamètre, le dégagement d’outil sans commande XY et le verrouillage de la découpe extérieure. Un scénario navigateur importe un jeu utilisateur simple face renommé et prépare ses sept opérations. Les tests utilisent exclusivement un port Web Serial simulé. Codex n’a contacté aucune CNC.
 
 ## Invariants de sécurité
 
@@ -35,5 +42,6 @@ Le programme original est conservé. Un parcours à vide n’est jamais produit 
 - M5 est proposé en état `Idle`. Pendant une pause, la broche peut continuer : utiliser la coupure physique si son arrêt est nécessaire.
 - Le temps restant n’est pas présenté comme une mesure : GRBL 1.1 ne fournit pas la ligne physiquement exécutée. La progression exacte disponible est envoyé/accepté/retour `Idle`.
 - Le premier coupon, le faux-rond, les vitesses et la qualité de gravure ne sont pas encore validés matériellement.
+- Le perçage avec T02 et la découpe réelle restent à qualifier physiquement par l’utilisateur ; leur réussite logicielle ne prouve ni la qualité du trou ni l’absence d’arrachement du cuivre.
 
 P6 logicielle est prête pour le parcours à vide et le premier essai surveillé décrits dans [FIRST_REAL_ENGRAVING.md](FIRST_REAL_ENGRAVING.md). Attendre la validation physique de l’utilisateur avant P7.

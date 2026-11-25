@@ -9,8 +9,10 @@ import {
 } from "./profile";
 import type {
   AutoLevelProjectState,
+  Machining,
   ManufacturingSetup,
   OperationKind,
+  ToolProfile,
 } from "../project/model";
 import { loadMachineProfiles, saveMachineProfiles } from "../project/storage";
 import { GrblSession, type GrblSnapshot } from "../grbl/session";
@@ -30,6 +32,8 @@ import { invalidateHeightMap } from "../probe/height-map";
 import { AutoLevelPanel } from "./AutoLevelPanel";
 
 export interface MachineProgramInput {
+  operationId?: string;
+  operationName?: string;
   name: string;
   text: string;
   toolDiameter?: number;
@@ -37,6 +41,15 @@ export interface MachineProgramInput {
   toolAngle?: number;
   toolTipDiameter?: number;
   kind?: OperationKind;
+  toolName?: string;
+  toolKind?: ToolProfile["kind"];
+  toolReference?: string;
+  cutSide?: Machining["cutSide"];
+  targetDiameter?: number;
+  pathCount?: number;
+  estimatedSeconds?: number;
+  parameters?: Machining;
+  blockedReason?: string;
 }
 
 interface Props {
@@ -45,6 +58,14 @@ interface Props {
   autoLevel: AutoLevelProjectState;
   referenceFingerprint: string;
   onAutoLevelChange: (value: AutoLevelProjectState) => void;
+  initialExecutionStates?: Record<
+    string,
+    "pending" | "completed" | "failed" | "interrupted"
+  >;
+  onExecutionChange?: (
+    operationId: string,
+    state: "pending" | "completed" | "failed" | "interrupted",
+  ) => void;
   onClose: () => void;
 }
 
@@ -128,6 +149,8 @@ export function MachineWorkspace({
   autoLevel,
   referenceFingerprint,
   onAutoLevelChange,
+  initialExecutionStates = {},
+  onExecutionChange,
   onClose,
 }: Props) {
   const [programs, setPrograms] = useState(initialPrograms),
@@ -158,6 +181,18 @@ export function MachineWorkspace({
     [spindleRotationAuthorized, setSpindleRotationAuthorized] = useState(false),
     [spindleRpm, setSpindleRpm] = useState(10000),
     [spindleStabilization, setSpindleStabilization] = useState(2),
+    [toolChangeClearance, setToolChangeClearance] = useState(8),
+    [toolChangePrepared, setToolChangePrepared] = useState(false),
+    [toolChangedConfirmed, setToolChangedConfirmed] = useState(false),
+    [zReferenceToolId, setZReferenceToolId] = useState<string | null>(null),
+    [xyReferencePreserved, setXyReferencePreserved] = useState(false),
+    [plateStationary, setPlateStationary] = useState(false),
+    [fixedReferenceConfirmed, setFixedReferenceConfirmed] = useState(false),
+    [referenceZone, setReferenceZone] = useState({ x: 0, y: 0, radius: 2 }),
+    [experimentalToolConfirmed, setExperimentalToolConfirmed] = useState(false),
+    [executionStates, setExecutionStates] = useState<
+      Record<string, "pending" | "completed" | "failed" | "interrupted">
+    >(initialExecutionStates),
     [repeatCount, setRepeatCount] = useState(3),
     [probeMeasurements, setProbeMeasurements] = useState<number[]>([]),
     [probeSettings, setProbeSettings] = useState<ProbeSettings>({
@@ -172,8 +207,34 @@ export function MachineWorkspace({
     [message, setMessage] = useState(""),
     [session, setSession] = useState<GrblSession | null>(null);
   const transportRef = useRef<GrblTransport | null>(null),
-    sessionRef = useRef<GrblSession | null>(null);
+    sessionRef = useRef<GrblSession | null>(null),
+    completedProgramRef = useRef<string | null>(null),
+    activeRunKeyRef = useRef<string | null>(null),
+    activeRunDryRef = useRef(false),
+    physicalReferenceSeen = useRef(false);
   const program = programs[selected];
+  const programKey = program?.operationId ?? program?.name ?? "";
+  const completedBefore = programs
+    .slice(0, selected)
+    .filter(
+      (candidate) =>
+        executionStates[candidate.operationId ?? candidate.name] ===
+        "completed",
+    );
+  const lastCompleted = completedBefore.at(-1);
+  const toolChangeRequired =
+    !!lastCompleted && lastCompleted.toolId !== program?.toolId;
+  const outerCutReady =
+    program?.kind !== "cutout" ||
+    program.cutSide !== "outer" ||
+    programs
+      .slice(0, selected)
+      .filter((candidate) => !candidate.blockedReason)
+      .every(
+        (candidate) =>
+          executionStates[candidate.operationId ?? candidate.name] ===
+          "completed",
+      );
   const compensatedRecord = useMemo(() => autoLevel.compensatedPrograms.find((item) =>
     item.name === program?.name && item.toolId === (program?.toolId ?? "unknown") && item.mapId === autoLevel.map?.id),
     [autoLevel.compensatedPrograms, autoLevel.map?.id, program]);
@@ -242,7 +303,52 @@ export function MachineWorkspace({
     setPlaying(false);
     setToolDiameter(program?.toolDiameter ?? 1);
     setExecutionVariant("original");
+    setToolChangePrepared(false);
+    setToolChangedConfirmed(false);
+    setExperimentalToolConfirmed(false);
   }, [selected, program?.name]);
+
+  const markExecution = (
+    key: string,
+    state: "pending" | "completed" | "failed" | "interrupted",
+  ) => {
+    if (!key) return;
+    setExecutionStates((values) => ({ ...values, [key]: state }));
+    onExecutionChange?.(key, state);
+  };
+
+  useEffect(() => {
+    const activeKey = activeRunKeyRef.current;
+    if (!activeKey) return;
+    if (
+      snapshot.total > 0 &&
+      snapshot.executedConfirmed === snapshot.total &&
+      snapshot.state === "Idle" &&
+      completedProgramRef.current !== activeKey
+    ) {
+      const dryRun = activeRunDryRef.current;
+      completedProgramRef.current = activeKey;
+      activeRunKeyRef.current = null;
+      activeRunDryRef.current = false;
+      markExecution(activeKey, dryRun ? "pending" : "completed");
+      setMessage(
+        dryRun
+          ? "Parcours à vide terminé et état Idle confirmé. L’opération réelle reste en attente."
+          : "Opération terminée et état Idle confirmé. Arrêtez la broche puis préparez le changement d’outil sans modifier XY.",
+      );
+    } else if (["Alarm", "Error"].includes(snapshot.state)) {
+      activeRunKeyRef.current = null;
+      markExecution(activeKey, activeRunDryRef.current ? "pending" : "failed");
+      activeRunDryRef.current = false;
+    } else if (snapshot.state === "Interrupted") {
+      activeRunKeyRef.current = null;
+      markExecution(
+        activeKey,
+        activeRunDryRef.current ? "pending" : "interrupted",
+      );
+      activeRunDryRef.current = false;
+    }
+  }, [snapshot.state, snapshot.executedConfirmed, snapshot.total]);
 
   const changeProfile = (key: keyof MachineProfile, value: string | number | boolean | null) =>
     setProfile((current) => ({ ...current, [key]: value, updatedAt: new Date().toISOString() }));
@@ -319,6 +425,24 @@ export function MachineWorkspace({
   };
   const runProbe = (count = 1) => run(async () => {
     validateProbeSettings(probeSettings);
+    if (
+      realMode &&
+      (toolChangeRequired ||
+        (program?.kind !== undefined && program.kind !== "isolation"))
+    ) {
+      if (!fixedReferenceConfirmed)
+        throw new Error("Confirmer la zone fixe non gravée avant le nouveau palpage Z");
+      if (!plateStationary || !xyReferencePreserved)
+        throw new Error("Confirmer que la plaque et l’origine XY n’ont pas bougé");
+      const distance = Math.hypot(
+        snapshot.wpos.x - referenceZone.x,
+        snapshot.wpos.y - referenceZone.y,
+      );
+      if (distance > referenceZone.radius)
+        throw new Error(
+          `Placez l’outil dans la zone de référence fixe (écart ${distance.toFixed(2)} mm > rayon ${referenceZone.radius.toFixed(2)} mm)`,
+        );
+    }
     const values: number[] = [];
     for (let index = 0; index < count; index++) {
       const results = await sessionRef.current!.probeZ({
@@ -330,24 +454,75 @@ export function MachineWorkspace({
       if (contact) values.push(contact.z - probeSettings.plateThickness);
     }
     setProbeMeasurements(values);
-    invalidatePhysicalMap("Origine Z redéfinie par un palpage simple");
-    setMessage(`${values.length} mesure(s) de palpage terminée(s). Retirer les pinces avant toute utilisation de la broche.`);
+    setZReferenceToolId(program?.toolId ?? null);
+    if (
+      autoLevel.map &&
+      (!plateStationary ||
+        !xyReferencePreserved ||
+        !fixedReferenceConfirmed ||
+        autoLevel.map.referenceFingerprint !== referenceFingerprint)
+    )
+      invalidatePhysicalMap(
+        "Nouveau Z non réconciliable : plaque, XY ou zone de référence incertains",
+      );
+    setMessage(
+      `${values.length} mesure(s) de palpage terminée(s). Z renouvelé pour ${program?.toolName ?? "l’outil"}, XY conservé. Retirer les pinces avant la broche.`,
+    );
   });
   const authorization = (dryRun: boolean) => ({
     analysisPassed: !!report && report.errors.length === 0,
-    isolationOnly: program?.kind === "isolation",
+    operationKind: (program?.kind === "drill" || program?.kind === "cutout"
+      ? program.kind
+      : "isolation") as "isolation" | "drill" | "cutout",
     referencesConfirmed: snapshot.positionConfirmed && snapshot.realMotionArmed,
+    xyReferencePreserved,
+    zReferenceConfirmed:
+      program?.kind === "isolation"
+        ? !!compensatedRecord
+        : zReferenceToolId === program?.toolId,
     pinsRemovedConfirmed: pinsRemoved,
     physicalStopReady,
     dryRun,
     spindleRotationAuthorized: dryRun ? false : spindleRotationAuthorized,
+    experimentalTool:
+      program?.kind === "drill" && program?.toolKind === "endmill",
+    experimentalToolConfirmed,
+    outerCutLastConfirmed: outerCutReady,
   });
   const startRealProgram = (dryRun: boolean) => run(async () => {
     if (!program || !executionText || !report) throw new Error("Programme absent");
-    if (program.kind !== "isolation") throw new Error("P6 autorise ici uniquement la gravure d’isolation");
+    if (program.blockedReason)
+      throw new Error(`Opération non préparée : ${program.blockedReason}`);
+    if (!["isolation", "drill", "cutout"].includes(program.kind ?? ""))
+      throw new Error("Cette opération n’est pas autorisée en exécution réelle");
     if (!manufacturing.stockConfigured) throw new Error("Déclarer la plaque brute et ses fixations avant l’exécution réelle");
-    if (executionVariant !== "compensated" || !compensatedRecord || !autoLevel.map || autoLevel.map.invalidatedReason)
+    if (
+      program.kind === "isolation" &&
+      (executionVariant !== "compensated" ||
+        !compensatedRecord ||
+        !autoLevel.map ||
+        autoLevel.map.invalidatedReason)
+    )
       throw new Error("Sélectionner un G-Code compensé lié à la carte Auto-Level valide");
+    if (program.kind !== "isolation" && executionVariant !== "original")
+      throw new Error("Perçage et découpe utilisent leur G-Code original analysé");
+    if (!xyReferencePreserved || !plateStationary)
+      throw new Error("Confirmer la plaque immobile et l’origine XY conservée");
+    if (
+      program.kind !== "isolation" &&
+      zReferenceToolId !== program.toolId
+    )
+      throw new Error("Effectuer un nouveau palpage Z avec l’outil sélectionné");
+    if (toolChangeRequired && (!toolChangePrepared || !toolChangedConfirmed))
+      throw new Error("Terminer et confirmer le changement manuel d’outil");
+    if (
+      program.kind === "drill" &&
+      program.toolKind === "endmill" &&
+      !experimentalToolConfirmed
+    )
+      throw new Error("Confirmer explicitement l’utilisation expérimentale de la fraise pour le perçage");
+    if (!outerCutReady)
+      throw new Error("La découpe extérieure doit rester la dernière opération");
     if (report.errors.length) throw new Error(`Analyse bloquante : ${report.errors[0].message}`);
     if (!pinsRemoved) throw new Error("Confirmer le retrait des pinces crocodiles");
     if (!physicalStopReady) throw new Error("Confirmer l’accès à la coupure physique");
@@ -362,21 +537,83 @@ export function MachineWorkspace({
       const prepared = analyzeGcodeProgram(text, { policy: "external", machine: profile, stock: manufacturing, toolDiameter, safeZ: .5, arcTolerance: .02 });
       if (prepared.errors.length) throw new Error(`Programme avec stabilisation refusé : ${prepared.errors[0].message}`);
     }
-    const label = dryRun ? `parcours à vide, broche arrêtée, Z +${dryRunOffset} mm` : "gravure réelle avec rotation de broche";
+    const operationLabel =
+      program.kind === "drill"
+        ? "perçage réel"
+        : program.kind === "cutout"
+          ? program.cutSide === "outer"
+            ? "découpe extérieure réelle"
+            : "découpe intérieure réelle"
+          : "gravure réelle";
+    const label = dryRun
+      ? `parcours à vide ${program.operationName ?? program.name}, broche arrêtée, Z +${dryRunOffset} mm`
+      : `${operationLabel} avec rotation de broche`;
     if (!window.confirm(`Confirmer le lancement : ${label}.\nLa coupure physique doit rester accessible.`)) return;
     if (dryRun) await sessionRef.current!.stopSpindle();
     sessionRef.current!.load(text, authorization(dryRun));
+    activeRunKeyRef.current = programKey;
+    activeRunDryRef.current = dryRun;
+    completedProgramRef.current = null;
+    markExecution(programKey, "pending");
     await sessionRef.current!.start();
-    setMessage(dryRun ? "Parcours à vide lancé : M3/M4 neutralisés, Z relevé." : "Gravure réelle lancée. Surveillez la machine et la coupure physique.");
+    setMessage(
+      dryRun
+        ? "Parcours à vide lancé : M3/M4 neutralisés, Z relevé."
+        : `${operationLabel} lancé. Surveillez la machine et la coupure physique.`,
+    );
   });
+  const prepareToolChange = () =>
+    run(async () => {
+      if (!lastCompleted)
+        throw new Error("Attendre la fin effective de l’opération précédente à Idle");
+      await sessionRef.current!.prepareToolChange(toolChangeClearance);
+      setToolChangePrepared(true);
+      setToolChangedConfirmed(false);
+      setZReferenceToolId(null);
+      setSpindleRotationAuthorized(false);
+      setMessage(
+        "Broche arrêtée et Z dégagé. Déplacez manuellement l’outil si nécessaire, sans redéfinir XY, puis confirmez le changement.",
+      );
+    });
+
+  useEffect(() => {
+    if (
+      realMode &&
+      snapshot.connected &&
+      snapshot.positionConfirmed &&
+      snapshot.realMotionArmed
+    )
+      physicalReferenceSeen.current = true;
+    if (
+      realMode &&
+      physicalReferenceSeen.current &&
+      (!snapshot.connected ||
+        !snapshot.positionConfirmed ||
+        ["Alarm", "Error", "Interrupted", "Disconnected"].includes(
+          snapshot.state,
+        ))
+    ) {
+      setXyReferencePreserved(false);
+      setZReferenceToolId(null);
+      if (autoLevel.map && !autoLevel.map.invalidatedReason)
+        invalidatePhysicalMap(
+          "Références devenues incertaines après erreur, interruption ou déconnexion",
+        );
+    }
+  }, [
+    realMode,
+    snapshot.connected,
+    snapshot.positionConfirmed,
+    snapshot.state,
+  ]);
 
   return (
     <section className="machine-workspace">
       <header className="machine-header">
         <div>
-          <span className={realMode ? "real-machine-badge" : "virtual-machine-badge"}>{realMode ? "MACHINE RÉELLE · P6 ISOLATION + AUTO-LEVEL" : "MACHINE VIRTUELLE"}</span>
+          <span className={realMode ? "real-machine-badge" : "virtual-machine-badge"}>{realMode ? "MACHINE RÉELLE · FABRICATION PCB COMPLÈTE" : "MACHINE VIRTUELLE"}</span>
           <h2>{realMode ? "Atelier CNC 3018 · pilotage et cartographie" : "Simulation, qualification G-Code et Auto-Level"}</h2>
-          <p>{realMode ? "Gravure d’isolation P6, parcours à vide et Auto-Level directement accessibles avec protections actives." : "Simulation complète sans port série ni mouvement physique."}</p>
+          <p>{realMode ? "Isolation, perçage et découpe dans un référentiel XY commun, avec changement d’outil manuel protégé." : "Simulation complète sans port série ni mouvement physique."}</p>
         </div>
         <button onClick={onClose}>Retour à l’atelier</button>
       </header>
@@ -391,9 +628,29 @@ export function MachineWorkspace({
           <select aria-label="Programme G-Code analysé" value={selected} onChange={(event) => setSelected(Number(event.target.value))}>
             {programs.map((item, index) => <option value={index} key={`${item.name}-${index}`}>{item.name}</option>)}
           </select>
+          <div className="manufacturing-program-list" aria-label="Ordre de fabrication">
+            {programs.map((item, index) => {
+              const key = item.operationId ?? item.name;
+              const state = executionStates[key] ?? "pending";
+              return <button
+                type="button"
+                className={index===selected?"selected":""}
+                aria-pressed={index===selected}
+                onClick={()=>setSelected(index)}
+                key={`${key}-${index}`}
+              >
+                <span>{String(index+1).padStart(2,"0")}</span>
+                <strong>{item.operationName??item.name}</strong>
+                <small>{item.toolName??"Outil absent"}{item.toolReference?` · ${item.toolReference}`:""}</small>
+                <small>{item.pathCount??0} {item.kind==="drill"?"trou(s)":"trajectoire(s)"} · {Math.ceil(item.estimatedSeconds??0)} s</small>
+                <em className={item.blockedReason?"blocked":state}>{item.blockedReason?"BLOQUÉE":state==="completed"?"TERMINÉE":state==="failed"?"ÉCHEC":state==="interrupted"?"INTERROMPUE":"PRÊTE"}</em>
+              </button>;
+            })}
+          </div>
           {!programs.length && <p className="muted">Importez un fichier externe ou calculez une opération dans l’atelier.</p>}
-          {program && <label>Version à simuler et exécuter<select aria-label="Version du G-Code" value={executionVariant} onChange={(event)=>setExecutionVariant(event.target.value as typeof executionVariant)}><option value="original">Original</option><option value="compensated" disabled={!compensatedRecord}>Compensé Auto-Level{compensatedRecord?"":" · indisponible"}</option></select></label>}
+          {program && <label>Version à simuler et exécuter<select aria-label="Version du G-Code" value={executionVariant} onChange={(event)=>setExecutionVariant(event.target.value as typeof executionVariant)}><option value="original">Original</option><option value="compensated" disabled={!compensatedRecord||program.kind==="drill"||program.kind==="cutout"}>Compensé Auto-Level{compensatedRecord?"":" · indisponible"}</option></select></label>}
           {executionVariant==="compensated"&&<p className={compensatedRecord?"safe":"warning"}>{compensatedRecord?"Carte et programme compensé associés":"Générez d’abord le G-Code compensé dans Auto-Level"}</p>}
+          {program?.blockedReason&&<p className="danger">Préparation bloquée : {program.blockedReason}</p>}
           <label>Diamètre simulé de l’outil
             <span className="input-wrap"><input aria-label="Diamètre simulé de l’outil" type="number" min="0.01" max="10" step="0.01" value={toolDiameter} onChange={(event) => setToolDiameter(event.target.valueAsNumber)} /><span>mm</span></span>
           </label>
@@ -417,7 +674,7 @@ export function MachineWorkspace({
             <button disabled={!report} onClick={() => setPlaying((value) => !value)}>{playing ? "Pause" : "Lire"}</button>
             <button disabled={!report} onClick={() => { setPlaying(false); setStateIndex(0); }}>Réinitialiser</button>
             <label>Vitesse <select aria-label="Vitesse de simulation G-Code" value={speed} onChange={(event) => setSpeed(Number(event.target.value))}>{[0.5,1,2,4,8].map((value)=><option key={value} value={value}>×{value}</option>)}</select></label>
-            <label><input type="checkbox" checked={sequence} onChange={(event)=>setSequence(event.target.checked)} /> Enchaîner les opérations</label>
+            <label><input type="checkbox" checked={sequence} disabled={realMode} onChange={(event)=>setSequence(event.target.checked)} /> Enchaîner uniquement la simulation</label>
           </div>
           {report ? <Preview report={report} stateIndex={stateIndex} diameter={toolDiameter} /> : <div className="machine-empty">Aucun G-Code chargé</div>}
           <input aria-label="Ligne active du G-Code" type="range" min={0} max={Math.max(0,(report?.states.length??1)-1)} value={Math.min(stateIndex,Math.max(0,(report?.states.length??1)-1))} disabled={!report} onChange={(event)=>{setPlaying(false);setStateIndex(event.target.valueAsNumber)}} />
@@ -462,18 +719,39 @@ export function MachineWorkspace({
           <div className="coordinate-grid"><span>MPos X {snapshot.mpos.x.toFixed(3)}</span><span>Y {snapshot.mpos.y.toFixed(3)}</span><span>Z {snapshot.mpos.z.toFixed(3)}</span><span>WPos X {snapshot.wpos.x.toFixed(3)}</span><span>Y {snapshot.wpos.y.toFixed(3)}</span><span>Z {snapshot.wpos.z.toFixed(3)}</span></div>
           <p className={snapshot.positionConfirmed?"position-confirmed":"position-uncertain"}>{snapshot.positionConfirmed?"Espace et références confirmés pour cette session":"Position non fiable — aucun homing, références invalides après connexion ou reset"}</p>
           {realMode && <div className="arming-panel"><label><input type="checkbox" checked={realSafetyConfirmed} onChange={(event)=>setRealSafetyConfirmed(event.target.checked)} /> Broche arrêtée, zone libre, main sur la coupure physique</label>{snapshot.realMotionArmed?<button onClick={()=>sessionRef.current!.disarmRealMotion()}>Désarmer les mouvements</button>:<button disabled={!snapshot.connected||!diagnostic||!realSafetyConfirmed||snapshot.commandInFlight} onClick={()=>void run(async()=>sessionRef.current!.armRealMotion(realSafetyConfirmed))}>Armer les mouvements réels</button>}<strong>{snapshot.realMotionArmed?"MOUVEMENTS RÉELS ARMÉS":"MOUVEMENTS RÉELS BLOQUÉS"}</strong></div>}
-          {realMode&&<section className="p6-run-panel" aria-label="Exécution réelle P6">
-            <h3>Gravure d’isolation · P6</h3>
-            <p>Programme compensé et carte valide obligatoires. Perçage et découpe restent bloqués dans ce panneau.</p>
+          {realMode&&<section className="p6-run-panel" aria-label="Exécution réelle de fabrication">
+            <h3>Fabrication réelle · opération {selected + 1}/{programs.length}</h3>
+            <p><strong>{program?.operationName ?? program?.name ?? "Aucune opération"}</strong> · {program?.toolName ?? "outil absent"}{program?.toolReference ? ` · ${program.toolReference}` : ""}</p>
+            <p>{program?.pathCount ?? 0} {program?.kind === "drill" ? "trou(s)" : "trajectoire(s)"} · durée estimée {Math.ceil(program?.estimatedSeconds ?? 0)} s. Chaque opération est lancée séparément.</p>
+            <label><input type="checkbox" checked={plateStationary} onChange={event=>setPlateStationary(event.target.checked)}/> La plaque est restée fixée, sans déplacement</label>
+            <label><input type="checkbox" checked={xyReferencePreserved} onChange={event=>setXyReferencePreserved(event.target.checked)}/> L’origine XY commune est conservée</label>
             <label><input type="checkbox" checked={pinsRemoved} onChange={event=>setPinsRemoved(event.target.checked)}/> Toutes les pinces crocodiles sont retirées</label>
             <label><input type="checkbox" checked={physicalStopReady} onChange={event=>setPhysicalStopReady(event.target.checked)}/> Coupure physique immédiatement accessible</label>
             <label><input type="checkbox" checked={spindleRotationAuthorized} onChange={event=>setSpindleRotationAuthorized(event.target.checked)}/> J’autorise explicitement la rotation de la broche</label>
+            <fieldset className="fixed-reference-zone">
+              <legend>Zone fixe de référence Z, protégée et non gravée</legend>
+              <label>X<input aria-label="Référence Z X" type="number" step=".1" value={referenceZone.x} onChange={event=>setReferenceZone(value=>({...value,x:event.target.valueAsNumber}))}/></label>
+              <label>Y<input aria-label="Référence Z Y" type="number" step=".1" value={referenceZone.y} onChange={event=>setReferenceZone(value=>({...value,y:event.target.valueAsNumber}))}/></label>
+              <label>Rayon<input aria-label="Rayon de la référence Z" type="number" min=".5" max="20" step=".5" value={referenceZone.radius} onChange={event=>setReferenceZone(value=>({...value,radius:event.target.valueAsNumber}))}/></label>
+              <label><input type="checkbox" checked={fixedReferenceConfirmed} onChange={event=>setFixedReferenceConfirmed(event.target.checked)}/> Cette zone reste conductrice, accessible et hors usinage</label>
+            </fieldset>
+            {toolChangeRequired&&<div className="tool-change-panel">
+              <strong>Changement manuel d’outil requis</strong>
+              <p>La plaque et XY restent intacts. Seule la référence Z doit être renouvelée.</p>
+              <label>Dégagement sûr Z<input aria-label="Dégagement changement d’outil" type="number" min="1" max="50" step=".5" value={toolChangeClearance} onChange={event=>setToolChangeClearance(event.target.valueAsNumber)}/></label>
+              <button disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||!lastCompleted} onClick={()=>void prepareToolChange()}>Préparer le changement d’outil</button>
+              <label><input type="checkbox" checked={toolChangedConfirmed} disabled={!toolChangePrepared} onChange={event=>setToolChangedConfirmed(event.target.checked)}/> Nouvel outil monté et pince serrée, sans redéfinir XY</label>
+            </div>}
+            <p className={zReferenceToolId===program?.toolId?"safe":"warning"}>{zReferenceToolId===program?.toolId?"Référence Z confirmée pour cet outil":"Nouveau palpage Z requis avec cet outil"}</p>
+            {program?.kind==="drill"&&program.toolKind==="endmill"&&<label className="experimental-confirmation"><input type="checkbox" checked={experimentalToolConfirmed} onChange={event=>setExperimentalToolConfirmed(event.target.checked)}/> J’autorise expérimentalement cette fraise coupe au centre pour les trous de diamètre exactement compatible ; ce n’est pas un foret PCB</label>}
+            {program?.kind==="cutout"&&program.cutSide==="outer"&&<p className={outerCutReady?"safe":"danger"}>{outerCutReady?"Les opérations précédentes sont terminées : découpe extérieure déverrouillée.":"Découpe extérieure bloquée jusqu’à la fin de toutes les opérations précédentes."}</p>}
             <label>Consigne broche S<input aria-label="Consigne broche P6" type="number" min="1" max="100000" value={spindleRpm} onChange={event=>setSpindleRpm(event.target.valueAsNumber)}/></label>
             <label>Stabilisation avant usinage<input aria-label="Stabilisation broche P6" type="number" min="0" max="30" step=".5" value={spindleStabilization} onChange={event=>setSpindleStabilization(event.target.valueAsNumber)}/><span>s</span></label>
             <div className="spindle-actions"><button disabled={!snapshot.realMotionArmed||!pinsRemoved||!physicalStopReady||snapshot.state!=="Idle"} onClick={()=>void run(()=>sessionRef.current!.startSpindle(spindleRpm,pinsRemoved,physicalStopReady))}>Démarrer la broche M3</button><button disabled={!snapshot.connected||snapshot.state!=="Idle"} onClick={()=>void run(()=>sessionRef.current!.stopSpindle())}>Arrêter la broche M5</button></div>
             <label>Dégagement parcours à vide<input aria-label="Dégagement parcours à vide" type="number" min=".5" max="20" step=".5" value={dryRunOffset} onChange={event=>setDryRunOffset(event.target.valueAsNumber)}/></label>
-            <button disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||!compensatedRecord||program?.kind!=="isolation"||!pinsRemoved||!physicalStopReady} onClick={()=>void startRealProgram(true)}>Lancer le parcours à vide</button>
-            <button className="danger-action" disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||!compensatedRecord||program?.kind!=="isolation"||!pinsRemoved||!physicalStopReady||!spindleRotationAuthorized} onClick={()=>void startRealProgram(false)}>Lancer la gravure réelle</button>
+            <button disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||!report||!!report.errors.length||!!program?.blockedReason||!plateStationary||!xyReferencePreserved||!pinsRemoved||!physicalStopReady||(program?.kind==="isolation"&&!compensatedRecord)||(program?.kind!=="isolation"&&zReferenceToolId!==program?.toolId)||(toolChangeRequired&&(!toolChangePrepared||!toolChangedConfirmed))||(program?.kind==="drill"&&program.toolKind==="endmill"&&!experimentalToolConfirmed)||!outerCutReady} onClick={()=>void startRealProgram(true)}>Lancer le parcours à vide</button>
+            <button className="danger-action" disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||!report||!!report.errors.length||!!program?.blockedReason||!plateStationary||!xyReferencePreserved||!pinsRemoved||!physicalStopReady||!spindleRotationAuthorized||(program?.kind==="isolation"&&!compensatedRecord)||(program?.kind!=="isolation"&&zReferenceToolId!==program?.toolId)||(toolChangeRequired&&(!toolChangePrepared||!toolChangedConfirmed))||(program?.kind==="drill"&&program.toolKind==="endmill"&&!experimentalToolConfirmed)||!outerCutReady} onClick={()=>void startRealProgram(false)}>Lancer {program?.kind==="drill"?"le perçage":program?.kind==="cutout"?program.cutSide==="outer"?"la découpe extérieure":"la découpe intérieure":"la gravure"} réelle</button>
+            <button disabled={selected>=programs.length-1||executionStates[programKey]!=="completed"} onClick={()=>setSelected(index=>Math.min(programs.length-1,index+1))}>Passer à l’opération suivante</button>
             <p className="emergency-warning">La pause conserve généralement la broche en rotation. Une interruption logicielle n’est pas un arrêt d’urgence.</p>
           </section>}
           <div className="jog-panel">

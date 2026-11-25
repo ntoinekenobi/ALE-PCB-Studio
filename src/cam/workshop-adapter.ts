@@ -460,10 +460,24 @@ function calculateDrilling(
   source: Layer,
   tool: ToolProfile,
 ): WorkshopResult {
-  if (source.kind !== "drill" || tool.kind !== "drill")
-    throw new Error("Une opération de perçage exige une couche Excellon et un foret.");
+  const centerCuttingEndMill =
+    tool.kind === "endmill" && tool.centerCutting === true;
+  if (
+    source.kind !== "drill" ||
+    (tool.kind !== "drill" && !centerCuttingEndMill)
+  )
+    throw new Error(
+      "Une opération de perçage exige une couche Excellon et un foret, ou une fraise à coupe au centre explicitement sélectionnée.",
+    );
   if (Math.abs(tool.diameter - op.params.targetDiameter) > 0.005)
     throw new Error("Le diamètre du foret ne correspond pas au groupe de trous.");
+  if (
+    op.params.depth + 0.0001 <
+    project.manufacturing.stockThickness + op.params.martyrPenetration
+  )
+    throw new Error(
+      "La profondeur de perçage ne traverse pas la plaque avec la pénétration de martyr demandée.",
+    );
   const geometry = parseLayer(source),
     transform = operationTransform(project, op, source),
     holes = geometry.drills
@@ -482,6 +496,14 @@ function calculateDrilling(
     }),
     segments: ToolpathSegment[] = ordered.map((index) => {
       const hole = holes[index];
+      const peckDepth = op.params.peckDepth;
+      const levels =
+        peckDepth > 0 && peckDepth < op.params.depth
+          ? Array.from(
+              { length: Math.ceil(op.params.depth / peckDepth) },
+              (_, step) => Math.min(op.params.depth, peckDepth * (step + 1)),
+            )
+          : [op.params.depth];
       return {
         drill: {
           x: hole.x,
@@ -494,13 +516,21 @@ function calculateDrilling(
         moves: [
           { kind: "rapid", x: hole.x, y: hole.y, z: op.params.safeZ },
           { kind: "rapid", x: hole.x, y: hole.y, z: APPROACH_CLEARANCE },
-          {
-            kind: "plunge",
-            x: hole.x,
-            y: hole.y,
-            z: -op.params.depth,
-            feed: op.params.feedZ,
-          },
+          ...levels.flatMap((depth) => [
+            {
+              kind: "plunge" as const,
+              x: hole.x,
+              y: hole.y,
+              z: -depth,
+              feed: op.params.feedZ,
+            },
+            {
+              kind: "retract" as const,
+              x: hole.x,
+              y: hole.y,
+              z: APPROACH_CLEARANCE,
+            },
+          ]),
           { kind: "retract", x: hole.x, y: hole.y, z: op.params.safeZ },
         ],
       };
@@ -543,6 +573,13 @@ function calculateDrilling(
     transformedGeometry.copper,
     [
       `${holes.length} trou(s) Ø${tool.diameter.toFixed(3)} mm`,
+      `Profondeur ${op.params.depth.toFixed(3)} mm = plaque ${project.manufacturing.stockThickness.toFixed(3)} mm + martyr ${op.params.martyrPenetration.toFixed(3)} mm`,
+      op.params.peckDepth > 0
+        ? `Perçage par étapes de ${op.params.peckDepth.toFixed(3)} mm`
+        : "Perçage direct sans étape intermédiaire",
+      centerCuttingEndMill
+        ? "Fraise à coupe au centre utilisée expérimentalement ; confirmation physique obligatoire."
+        : "Foret PCB sélectionné.",
       "Mouvements G0/G1 explicites ; aucun cycle fixe G81/G83.",
     ],
   );
@@ -614,7 +651,7 @@ function calculateCutout(
     segments = selected.map((path, index) => {
       const total = pathLength(path),
         lifts =
-          index === 0 && op.params.tabCount > 0
+          op.params.cutSide !== "inner" && index === 0 && op.params.tabCount > 0
             ? Array.from({ length: op.params.tabCount }, (_, tab) => {
                 const center = (total * (tab + 0.5)) / op.params.tabCount;
                 return {
@@ -896,6 +933,34 @@ export function calculateManufacturingPackage(
         fileName: `${String(index + 1).padStart(2, "0")}-${stem}-T${index + 1}-SIMULATION-NON-VALIDE.nc`,
         gcode: result.cam.gcode,
         exportAllowed: result.cam.exportAllowed,
+        pathCount:
+          operation.kind === "drill"
+            ? result.cam.board.drills.length
+            : result.cam.analysis.segments.filter(
+                (segment) =>
+                  !segment.rapid &&
+                  Math.min(segment.from.z, segment.to.z) < 0,
+              ).length,
+        estimatedSeconds: result.estimatedSeconds,
+        parameters: [
+          `profondeur ${operation.params.depth.toFixed(3)} mm`,
+          `avance ${operation.params.feedXY} mm/min`,
+          `plongée ${operation.params.feedZ} mm/min`,
+          operation.kind === "cutout"
+            ? `pas Z ${operation.params.stepDown.toFixed(3)} mm`
+            : null,
+          operation.kind === "drill" && operation.params.peckDepth > 0
+            ? `étapes ${operation.params.peckDepth.toFixed(3)} mm`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        toolKind: tool.kind,
+        toolReference: tool.reference,
+        experimentalTool:
+          operation.kind === "drill" && tool.kind === "endmill",
+        cutSide: operation.params.cutSide,
+        targetDiameter: operation.params.targetDiameter,
         warnings: [
           ...result.cam.warnings,
           ...result.geometryReport,

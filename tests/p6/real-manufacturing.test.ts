@@ -46,12 +46,17 @@ class RealMockTransport implements GrblTransport {
 
 const authorization: RealProgramAuthorization = {
   analysisPassed: true,
-  isolationOnly: true,
+  operationKind: "isolation",
   referencesConfirmed: true,
+  xyReferencePreserved: true,
+  zReferenceConfirmed: true,
   pinsRemovedConfirmed: true,
   physicalStopReady: true,
   dryRun: false,
   spindleRotationAuthorized: true,
+  experimentalTool: false,
+  experimentalToolConfirmed: false,
+  outerCutLastConfirmed: true,
 };
 
 async function armedSession() {
@@ -86,7 +91,7 @@ describe("P6 parcours à vide", () => {
 describe("P6 streaming GRBL réel", () => {
   it("exige les confirmations puis confirme l’exécution uniquement à Idle", async () => {
     const { session } = await armedSession();
-    expect(() => session.load(engraving)).toThrow(/confirmations P6/);
+    expect(() => session.load(engraving)).toThrow(/confirmations de fabrication/);
     expect(() => session.load("G10 L20 P1 X0", authorization)).toThrow(/Commande interdite/);
     await expect(session.start()).rejects.toThrow(/non autorisé/);
     expect(() => session.load("M3 S1000\nM30", { ...authorization, dryRun: true, spindleRotationAuthorized: false })).toThrow(/Parcours à vide/);
@@ -113,6 +118,38 @@ describe("P6 streaming GRBL réel", () => {
     expect(session.snapshot().realMotionArmed).toBe(false);
     expect(session.snapshot().requiresReload).toBe(true);
     await expect(session.resume()).rejects.toThrow(/Reprise automatique interdite/);
+    session.dispose();
+  });
+
+  it("prépare un changement d’outil par M5 et dégagement Z sans toucher XY", async () => {
+    const { transport, session } = await armedSession();
+    await session.prepareToolChange(8);
+    expect(transport.writes).toContain("M5");
+    expect(transport.writes).toContain("G90 G21");
+    expect(transport.writes).toContain("G0 Z8.000");
+    expect(transport.writes.join("\n")).not.toMatch(/G92\s+[XY]|G10|G28|G30/i);
+    session.dispose();
+  });
+
+  it("exige la confirmation expérimentale pour T02 et garde la découpe extérieure en dernier", async () => {
+    const { session } = await armedSession();
+    expect(() => session.load(engraving, {
+      ...authorization,
+      operationKind: "drill",
+      experimentalTool: true,
+      experimentalToolConfirmed: false,
+    })).toThrow(/confirmations de fabrication/);
+    expect(() => session.load(engraving, {
+      ...authorization,
+      operationKind: "cutout",
+      outerCutLastConfirmed: false,
+    })).toThrow(/confirmations de fabrication/);
+    session.load(engraving, {
+      ...authorization,
+      operationKind: "drill",
+      experimentalTool: true,
+      experimentalToolConfirmed: true,
+    });
     session.dispose();
   });
 });

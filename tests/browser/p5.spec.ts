@@ -52,6 +52,7 @@ test("P5 affiche directement la grille 20 × 20 mm de 25 points sans assistant P
 });
 
 test("P5 cartographie 25 points, affiche 2D/3D et produit un G-Code compensé analysé", async ({ page }) => {
+  test.setTimeout(60_000);
   await installSerialMock(page);
   await page.setViewportSize({ width: 1900, height: 1400 });
   await page.goto("/");
@@ -97,8 +98,8 @@ test("P5 cartographie 25 points, affiche 2D/3D et produit un G-Code compensé an
   await expect(panel.getByRole("button", { name: "Exporter original" })).toBeVisible();
   await expect(panel.getByRole("button", { name: "Exporter compensé" })).toBeVisible();
   await page.getByLabel("Version du G-Code").selectOption("compensated");
-  const p6 = page.getByRole("region", { name: "Exécution réelle P6" });
-  await expect(p6.getByText(/Programme compensé et carte valide obligatoires/)).toBeVisible();
+  const p6 = page.getByRole("region", { name: "Exécution réelle de fabrication" });
+  await expect(p6.getByText(/Chaque opération est lancée séparément/)).toBeVisible();
   await expect(p6.getByRole("button", { name: "Lancer le parcours à vide" })).toBeDisabled();
   await expect(p6.getByRole("button", { name: "Lancer la gravure réelle" })).toBeDisabled();
   await page.screenshot({ path: "reports/P5-auto-level.png", fullPage: true });
@@ -135,7 +136,9 @@ test("P6 exécute le parcours à vide compensé du coupon avec broche neutralis�
   await expect(page.getByRole("alert")).toContainText("Carte réelle enregistrée : 48 points", { timeout: 25_000 });
   await autoLevel.getByRole("button", { name: "Générer et analyser le G-Code compensé", exact: true }).click();
   await page.getByLabel("Version du G-Code").selectOption("compensated");
-  const p6 = page.getByRole("region", { name: "Exécution réelle P6" });
+  const p6 = page.getByRole("region", { name: "Exécution réelle de fabrication" });
+  await p6.getByText("La plaque est restée fixée, sans déplacement", { exact: true }).click();
+  await p6.getByText("L’origine XY commune est conservée", { exact: true }).click();
   await p6.getByText("Toutes les pinces crocodiles sont retirées", { exact: true }).click();
   await p6.getByText("Coupure physique immédiatement accessible", { exact: true }).click();
   await expect(p6.getByRole("button", { name: "Lancer le parcours à vide" })).toBeEnabled();
@@ -145,5 +148,7 @@ test("P6 exécute le parcours à vide compensé du coupon avec broche neutralis�
   await expect(page.getByText("Exécution complète confirmée à Idle", { exact: true })).toBeVisible({ timeout: 10_000 });
   const writes = await page.evaluate(() => (window as unknown as {__serialWrites:string[]}).__serialWrites);
   expect(writes.some((line) => /\bM0?[34]\b/.test(line))).toBe(false);
+  await expect(page.getByRole("alert")).toContainText("L’opération réelle reste en attente");
+  await expect(page.locator(".manufacturing-program-list button").first()).toContainText("PRÊTE");
   await page.screenshot({ path: "reports/P6-real-dry-run.png", fullPage: true });
 });

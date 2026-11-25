@@ -1,4 +1,5 @@
 import type { MachineProfile } from "../machine/profile";
+import type { OperationKind } from "../project/model";
 import {
   buildDiagnosticReport,
   firmwareSupportsJogAndProbe,
@@ -22,12 +23,17 @@ export interface RealProbeRequest {
 export interface HeightMapMeasurement { x: number; y: number; machineZ: number; surfaceWorkZ: number }
 export interface RealProgramAuthorization {
   analysisPassed: boolean;
-  isolationOnly: boolean;
+  operationKind: Exclude<OperationKind, "clear">;
   referencesConfirmed: boolean;
+  xyReferencePreserved: boolean;
+  zReferenceConfirmed: boolean;
   pinsRemovedConfirmed: boolean;
   physicalStopReady: boolean;
   dryRun: boolean;
   spindleRotationAuthorized: boolean;
+  experimentalTool: boolean;
+  experimentalToolConfirmed: boolean;
+  outerCutLastConfirmed: boolean;
 }
 export interface GrblSnapshot {
   state: SessionState; connected: boolean; transportKind: GrblTransport["kind"];
@@ -272,10 +278,14 @@ export class GrblSession {
     if (this.state === "Run" || this.state === "Hold") throw new Error("Impossible de remplacer un programme en cours");
     this.realProgramAuthorized = false;
     if (this.transport.kind === "web-serial") {
-      if (!authorization || !authorization.analysisPassed || !authorization.isolationOnly ||
+      if (!authorization || !authorization.analysisPassed ||
+          !["isolation", "drill", "cutout"].includes(authorization.operationKind) ||
           !authorization.referencesConfirmed || !authorization.pinsRemovedConfirmed || !authorization.physicalStopReady ||
+          !authorization.xyReferencePreserved || !authorization.zReferenceConfirmed ||
+          (authorization.experimentalTool && !authorization.experimentalToolConfirmed) ||
+          (authorization.operationKind === "cutout" && !authorization.outerCutLastConfirmed) ||
           (!authorization.dryRun && !authorization.spindleRotationAuthorized))
-        throw new Error("Exécution réelle interdite sans toutes les confirmations P6");
+        throw new Error("Exécution réelle interdite sans toutes les confirmations de fabrication");
       if (!this.transport.connected || !this.realMotionArmed || !this.positionConfirmed || !this.diagnosticCompleted)
         throw new Error("Diagnostic, armement et références réelles confirmées requis");
     }
@@ -357,6 +367,30 @@ export class GrblSession {
     if (this.state !== "Idle") throw new Error("M5 manuel autorisé uniquement en état Idle ; en pause utiliser la coupure physique");
     await this.exclusive(() => this.lineAndWaitOk("M5"));
     this.record("SYS", "Arrêt de broche M5 demandé"); this.publish();
+  }
+
+  async prepareToolChange(clearance: number) {
+    this.assertMotionAllowed();
+    if (!Number.isFinite(clearance) || clearance < 0.5 || clearance > 100)
+      throw new Error("Hauteur de dégagement pour changement d’outil invalide");
+    if (
+      this.profile.limitsZ &&
+      (clearance < this.profile.limitsZ.min ||
+        clearance > this.profile.limitsZ.max)
+    )
+      throw new Error("Hauteur de changement d’outil hors limites Z");
+    await this.stopSpindle();
+    await this.exclusive(async () => {
+      await this.lineAndWaitOk("G90 G21");
+      this.state = "Run";
+      await this.lineAndWaitOk(`G0 Z${clearance.toFixed(3)}`, 15_000);
+      await this.waitUntilIdle(20_000);
+    });
+    this.record(
+      "SYS",
+      "Changement d’outil préparé : M5 et dégagement Z uniquement, origine XY conservée",
+    );
+    this.publish();
   }
 
   private assertMotionAllowed() {

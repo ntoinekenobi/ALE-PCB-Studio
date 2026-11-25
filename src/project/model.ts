@@ -62,6 +62,8 @@ export interface Machining {
   width: number;
   stepDown: number;
   targetDiameter: number;
+  martyrPenetration: number;
+  peckDepth: number;
   tabCount: number;
   tabWidth: number;
   tabHeight: number;
@@ -182,6 +184,14 @@ export interface ManufacturingProgram {
   gcode: string;
   exportAllowed: boolean;
   warnings: string[];
+  pathCount: number;
+  estimatedSeconds: number;
+  parameters: string;
+  toolKind: ToolProfile["kind"];
+  toolReference?: string;
+  experimentalTool: boolean;
+  cutSide: Machining["cutSide"];
+  targetDiameter: number;
 }
 export interface ManufacturingPackage {
   programs: ManufacturingProgram[];
@@ -195,6 +205,8 @@ export const DEFAULT_PARAMS: Machining = {
   width: 0.15,
   stepDown: 0.5,
   targetDiameter: 0.8,
+  martyrPenetration: 0.1,
+  peckDepth: 0,
   tabCount: 4,
   tabWidth: 3,
   tabHeight: 0.4,
@@ -385,7 +397,11 @@ export function isToolCompatibleWithOperation(tool: ToolProfile, kind: Operation
   // Une fraise cylindrique ne sera proposée ici que lorsqu’un parcours CAM
   // d’isolation dédié aura lui-même été qualifié.
   if (kind === "isolation") return tool.kind === "vbit";
-  if (kind === "drill") return tool.kind === "drill";
+  if (kind === "drill")
+    return (
+      tool.kind === "drill" ||
+      (tool.kind === "endmill" && tool.centerCutting === true)
+    );
   return tool.kind === "endmill";
 }
 

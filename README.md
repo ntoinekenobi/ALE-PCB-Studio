@@ -2,7 +2,7 @@
 
 **P6 — première gravure réelle, livrée logiciellement le 25 novembre 2026 pour essai physique par l’utilisateur.** P5 est validée et figée ; le moteur TraceMill, ses 26 fichiers amont et les versions de dépendances restent figés.
 
-ALE PCB Studio prépare et simule isolation, perçage, dégagement et découpe de PCB. Aucun compte, abonnement ou backend métier n’est requis. **P6 autorise l’exécution réelle de la seule gravure d’isolation, le G-Code compensé, la broche et le parcours à vide sous confirmations explicites. L’EEPROM, le homing, le perçage et la découpe réels restent hors de ce jalon.**
+ALE PCB Studio prépare et simule isolation, perçage, dégagement et découpe de PCB. Aucun compte, abonnement ou backend métier n’est requis. **P6 permet maintenant d’exécuter séparément l’isolation, les perçages PTH/NPTH et les découpes intérieure/extérieure dans un référentiel commun, sous confirmations explicites. L’EEPROM et le homing restent interdits.**
 
 ## Lancer l’application
 
@@ -46,9 +46,13 @@ Le palpage simple vérifie firmware GRBL 1.1, état modal `M5`, entrée PROBE, r
 
 Le panneau **Auto-Level P5** propose la zone automatique du programme ou un rectangle manuel, les espacements 2,5/5/10 mm, une estimation, les vues 2D/3D et la compensation bilinéaire. Le premier essai préconfiguré est 20 × 20 mm avec 5 mm d’espacement, soit 25 points. Lire [AUTO_LEVEL.md](AUTO_LEVEL.md) avant l’essai : palpage Z0 contrôlé obligatoire, broche arrêtée et pinces retirées avant tout futur usinage.
 
-Dans P6, sélectionner ensuite **Compensé Auto-Level**. Le panneau **Gravure d’isolation · P6** exige la carte valide, les références, le brut et ses fixations, le retrait des pinces et l’accès à la coupure physique. Effectuer d’abord le parcours à vide : M3/M4 sont neutralisés et tous les Z absolus sont relevés. Lire [FIRST_REAL_ENGRAVING.md](FIRST_REAL_ENGRAVING.md) avant toute rotation de broche.
+Dans P6, sélectionner ensuite **Compensé Auto-Level**. Le panneau **Fabrication réelle** exige la carte valide pour l’isolation, les références, le brut et ses fixations, le retrait des pinces et l’accès à la coupure physique. Effectuer d’abord le parcours à vide : M3/M4 sont neutralisés et tous les Z absolus sont relevés. Lire [FIRST_REAL_ENGRAVING.md](FIRST_REAL_ENGRAVING.md) avant toute rotation de broche.
 
-La catégorie **Mes outils** contient les références physiques CncFraises T01 `PJ1D30EVOMAX` et T02 `FC2D1004FTEVO`. T01 est le choix initial d’une nouvelle isolation avec 0,06 mm, 100/30 mm/min, une passe et grille Auto-Level 5 mm ; son diamètre effectif théorique est calculé par la formule V-Cut (0,1322 mm à 0,06 mm). T02 est enregistrée comme fraise FishTail Ø1 mm à deux dents, coupe au centre : elle n’est pas proposée comme foret PCB. Tous les paramètres d’usinage associés restent modifiables et explicitement expérimentaux ; la consigne de broche initiale reste une valeur logicielle non qualifiée, pas une mesure de vitesse réelle.
+Pour fabriquer la carte complète sans la déplacer, importer ensemble le cuivre, les fichiers Excellon PTH/NPTH et Edge.Cuts, puis cliquer **Préparer toute la fabrication**. L’ordre est isolation, PTH par diamètre, NPTH par diamètre, découpe intérieure et découpe extérieure. Le miroir et le placement sont communs ; aucun fichier de perçage n’est recentré. Chaque carte d’opération indique l’outil, le nombre de trous/trajectoires, les paramètres, le temps estimé et l’état.
+
+Après une opération terminée et le retour `Idle`, sélectionner l’opération suivante puis utiliser **Préparer le changement d’outil** : ALE envoie M5 et un dégagement Z seulement. Ne pas retirer la plaque et ne pas redéfinir XY. Monter l’outil, confirmer le serrage, placer celui-ci sur la zone fixe conductrice non usinée, refaire le palpage Z puis exécuter un parcours à vide. La découpe extérieure reste verrouillée tant que les opérations antérieures ne sont pas terminées.
+
+La catégorie **Mes outils** contient les références physiques CncFraises T01 `PJ1D30EVOMAX` et T02 `FC2D1004FTEVO`. T01 est le choix initial d’une nouvelle isolation avec 0,06 mm, 100/30 mm/min, une passe et grille Auto-Level 5 mm ; son diamètre effectif théorique est calculé par la formule V-Cut (0,1322 mm à 0,06 mm). T02 est enregistrée comme fraise FishTail Ø1 mm à deux dents, coupe au centre : elle reste distincte d’un foret PCB. Son emploi pour un trou exactement Ø1,000 mm exige une confirmation expérimentale explicite ; ALE ne substitue jamais silencieusement un diamètre. Tous les paramètres d’usinage associés restent modifiables et expérimentaux.
 
 ## Projets et outils
 
@@ -88,7 +92,7 @@ ALP_BROWSER_CHANNEL=chrome ALP_DEV_SERVER=1 npm run test:e2e
 
 Sous PowerShell, définir les variables séparément, par exemple `$env:ALP_BROWSER_CHANNEL = "chrome"`, puis `npm run qualify`. Windows reste une plateforme cible non exécutée dans ce rapport.
 
-**Résultats : 127 tests logiciels, 33 scénarios navigateur en production et 33 en développement.** Les scénarios importent séparément F.Cu, B.Cu et un Gerber renommé, contrôlent la sélection de T01 ainsi que l’invalidation après changement d’outil, de paramètre ou de transformation. Les tests P5/P6 cartographient le cuivre et exécutent un parcours à vide compensé avec un port série simulé ; aucune CNC réelle n’a été contactée par Codex. Les cinq G-Code historiques sont comparés à leurs SHA-256. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé.
+**Résultats : 131 tests logiciels, 34 scénarios navigateur en production et 34 en développement.** Les scénarios importent un véritable jeu simple face renommé, construisent les sept opérations dans le référentiel commun, contrôlent T01/T02, les miroirs et les invalidations. Les tests P5/P6 cartographient le cuivre, exécutent un parcours à vide compensé puis préparent un changement d’outil avec M5 et mouvement Z uniquement sur un port série simulé ; aucune CNC réelle n’a été contactée par Codex.
 
 Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) reste accessible, avec ses six scénarios conservés. Son placement de qualification à +5 mm est explicitement indiqué dans cette ancienne interface ; l’atelier P1 utilise le repère source.
 

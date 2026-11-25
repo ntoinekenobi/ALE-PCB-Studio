@@ -6,7 +6,11 @@ import {
   validateMachineProfile,
   type MachineProfile,
 } from "./profile";
-import type { ManufacturingSetup } from "../project/model";
+import type {
+  AutoLevelProjectState,
+  ManufacturingSetup,
+  OperationKind,
+} from "../project/model";
 import { loadMachineProfiles, saveMachineProfiles } from "../project/storage";
 import { GrblSession, type GrblSnapshot } from "../grbl/session";
 import { VirtualGrblTransport } from "../grbl/virtual";
@@ -21,16 +25,25 @@ import {
   validateProbeSettings,
   type ProbeSettings,
 } from "../probe/planning";
+import { invalidateHeightMap } from "../probe/height-map";
+import { AutoLevelPanel } from "./AutoLevelPanel";
 
 export interface MachineProgramInput {
   name: string;
   text: string;
   toolDiameter?: number;
+  toolId?: string;
+  toolAngle?: number;
+  toolTipDiameter?: number;
+  kind?: OperationKind;
 }
 
 interface Props {
   initialPrograms: MachineProgramInput[];
   manufacturing: ManufacturingSetup;
+  autoLevel: AutoLevelProjectState;
+  referenceFingerprint: string;
+  onAutoLevelChange: (value: AutoLevelProjectState) => void;
   onClose: () => void;
 }
 
@@ -105,7 +118,14 @@ function Preview({ report, stateIndex, diameter }: { report: GcodeReport; stateI
   );
 }
 
-export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Props) {
+export function MachineWorkspace({
+  initialPrograms,
+  manufacturing,
+  autoLevel,
+  referenceFingerprint,
+  onAutoLevelChange,
+  onClose,
+}: Props) {
   const [programs, setPrograms] = useState(initialPrograms),
     [selected, setSelected] = useState(0),
     [profiles, setProfiles] = useState<MachineProfile[]>([cloneAleProfile(), cloneGenericProfile()]),
@@ -129,7 +149,6 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
     [directCopperConfirmed, setDirectCopperConfirmed] = useState(false),
     [repeatCount, setRepeatCount] = useState(3),
     [probeMeasurements, setProbeMeasurements] = useState<number[]>([]),
-    [commissioningStep, setCommissioningStep] = useState(1),
     [probeSettings, setProbeSettings] = useState<ProbeSettings>({
       mode: "plate",
       plateThickness: 0.8,
@@ -139,7 +158,8 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
       doubleProbe: true,
       secondFeed: 10,
     }),
-    [message, setMessage] = useState("");
+    [message, setMessage] = useState(""),
+    [session, setSession] = useState<GrblSession | null>(null);
   const transportRef = useRef<GrblTransport | null>(null),
     sessionRef = useRef<GrblSession | null>(null);
   const program = programs[selected];
@@ -175,7 +195,9 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
       unsubscribe = session.subscribe(setSnapshot);
     transportRef.current = transport;
     sessionRef.current = session;
+    setSession(session);
     return () => {
+      setSession(null);
       unsubscribe();
       session.dispose();
       void transport.disconnect("Fermeture de l’espace Machine");
@@ -254,6 +276,13 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
     setDiagnostic(result);
     setMessage("Diagnostic en lecture seule terminé. Aucune valeur EEPROM modifiée.");
   });
+  const invalidatePhysicalMap = (reason: string) => {
+    if (!autoLevel.map || autoLevel.map.invalidatedReason) return;
+    onAutoLevelChange({
+      map: invalidateHeightMap(autoLevel.map, reason),
+      compensatedPrograms: [],
+    });
+  };
   const applyDiagnosticToProfile = () => {
     if (!diagnostic) return;
     const { maxRates, accelerations, spindle } = diagnostic.derived;
@@ -283,6 +312,7 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
       if (contact) values.push(contact.z - probeSettings.plateThickness);
     }
     setProbeMeasurements(values);
+    invalidatePhysicalMap("Origine Z redéfinie par un palpage simple");
     setMessage(`${values.length} mesure(s) de palpage terminée(s). Retirer les pinces avant toute utilisation de la broche.`);
   });
 
@@ -290,9 +320,9 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
     <section className="machine-workspace">
       <header className="machine-header">
         <div>
-          <span className={realMode ? "real-machine-badge" : "virtual-machine-badge"}>{realMode ? "MACHINE RÉELLE · P4" : "MACHINE VIRTUELLE"}</span>
-          <h2>{realMode ? "Pilotage manuel sécurisé de la CNC 3018" : "Qualification G-Code et contrôleur GRBL simulé"}</h2>
-          <p>{realMode ? "Aucun programme d’usinage ni démarrage de broche n’est autorisé. Gardez l’accès à la coupure physique." : "Simulation complète sans port série ni mouvement physique."}</p>
+          <span className={realMode ? "real-machine-badge" : "virtual-machine-badge"}>{realMode ? "MACHINE RÉELLE · P5 AUTO-LEVEL" : "MACHINE VIRTUELLE"}</span>
+          <h2>{realMode ? "Atelier CNC 3018 · pilotage et cartographie" : "Simulation, qualification G-Code et Auto-Level"}</h2>
+          <p>{realMode ? "Cartographie physique autorisée après confirmations. L’exécution réelle d’un programme d’usinage reste interdite." : "Simulation complète sans port série ni mouvement physique."}</p>
         </div>
         <button onClick={onClose}>Retour à l’atelier</button>
       </header>
@@ -388,28 +418,11 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
             <label>Vitesse de jog<input aria-label="Vitesse de déplacement" type="number" min="1" max="10000" value={jogFeed} onChange={(event)=>setJogFeed(event.target.valueAsNumber)} /></label>
             {(["X","Y","Z"] as const).map(axis=><div key={axis}><span>{axis}</span><button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)} onClick={()=>void run(()=>sessionRef.current!.jog(axis,-jogStep,jogFeed))}>−{jogStep}</button><button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)} onClick={()=>void run(()=>sessionRef.current!.jog(axis,jogStep,jogFeed))}>+{jogStep}</button></div>)}
             <button disabled={!snapshot.connected} onClick={()=>void run(()=>sessionRef.current!.cancelJog())}>Annuler le jog</button>
-            <div className="zero-actions">{(["X","Y","Z"] as const).map(axis=><button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)} key={axis} onClick={()=>void run(()=>sessionRef.current!.setWorkZero([axis]))}>Zéro {axis}</button>)}<button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)} onClick={()=>void run(()=>sessionRef.current!.setWorkZero(["X","Y"]))}>Zéro XY</button></div>
+            <div className="zero-actions">{(["X","Y","Z"] as const).map(axis=><button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)} key={axis} onClick={()=>void run(async()=>{await sessionRef.current!.setWorkZero([axis]);invalidatePhysicalMap(`Origine ${axis} redéfinie`)})}>Zéro {axis}</button>)}<button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)} onClick={()=>void run(async()=>{await sessionRef.current!.setWorkZero(["X","Y"]);invalidatePhysicalMap("Origines XY redéfinies")})}>Zéro XY</button></div>
             {!realMode&&<button onClick={()=>void run(async()=>sessionRef.current!.confirmPosition())}>Confirmer position et espace virtuels</button>}
             <label>Dégagement retour origine<input aria-label="Dégagement retour origine" type="number" min="0.1" max="100" value={returnClearance} onChange={(event)=>setReturnClearance(event.target.valueAsNumber)} /></label>
             <button disabled={realMode} onClick={()=>void run(()=>sessionRef.current!.returnToWorkOrigin(returnClearance))}>{realMode?"Retour origine désactivé en P4":"Retour XY0 après dégagement Z"}</button>
           </div>
-          {realMode && <section className="commissioning-wizard" aria-label="Assistant de première mise en service">
-            <h3>Première mise en service · étape {commissioningStep}/9</h3>
-            <ol>{[
-              "Connexion USB et diagnostic en lecture seule",
-              "Espace libre confirmé et broche arrêtée",
-              "Essai X unitaire de faible amplitude",
-              "Essai Y unitaire de faible amplitude",
-              "Essai Z unitaire de faible amplitude",
-              "Définition manuelle du zéro XY",
-              "Test électrique de l’entrée PROBE",
-              "Palpage avec plaque de 0,80 mm",
-              "Palpage cuivre direct expérimental",
-            ].map((label,index)=><li className={index+1===commissioningStep?"active":index+1<commissioningStep?"done":""} key={label}>{label}</li>)}</ol>
-            <p>Aucune action n’est enchaînée : effectuez l’action avec les commandes dédiées, puis confirmez son résultat.</p>
-            <button disabled={commissioningStep===9} onClick={()=>{if(window.confirm("Confirmez-vous avoir effectué et vérifié cette étape manuellement ?"))setCommissioningStep(step=>Math.min(9,step+1))}}>Je confirme l’étape manuellement</button>
-            <button disabled={commissioningStep===1} onClick={()=>setCommissioningStep(step=>Math.max(1,step-1))}>Revenir à l’étape précédente</button>
-          </section>}
           <h3>Profil machine</h3>
           <select aria-label="Profil machine" value={profile.id} onChange={(event)=>{const value=profiles.find(item=>item.id===event.target.value);if(value)setProfile(value)}}>{profiles.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>
           <p className="indicative-warning">Les champs vides sont non confirmés. Aucune valeur commerciale 3018 n’est utilisée comme mesure réelle.</p>
@@ -445,7 +458,7 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
               {repeatability&&<div className="repeatability-results"><span>Mesures : {probeMeasurements.map(value=>value.toFixed(4)).join(" · ")} mm</span><span>Min {repeatability.min.toFixed(4)} · max {repeatability.max.toFixed(4)}</span><span>Moyenne {repeatability.mean.toFixed(4)} · σ {repeatability.standardDeviation.toFixed(4)}</span><span>Écart maximal {repeatability.maxSpread.toFixed(4)} mm</span></div>}
               <p className="emergency-warning">Après le palpage : retirer obligatoirement les deux pinces crocodiles avant toute future utilisation de la broche.</p>
             </>}
-            <div className="probe-statuses"><span>Entrée PROBE : {snapshot.probeActive===null?"non lue":snapshot.probeActive?"ACTIVE":"inactive"}</span><span>Cuivre direct : expérimental</span><span>Auto-Level : réservé à P5</span><span>Carte multipoint : interdite en P4</span></div>
+            <div className="probe-statuses"><span>Entrée PROBE : {snapshot.probeActive===null?"non lue":snapshot.probeActive?"ACTIVE":"inactive"}</span><span>Cuivre direct : validé matériellement en P4</span><span>Palpage simple et répétabilité directement accessibles</span></div>
           </section>
           <h3>Console {realMode?"GRBL réelle":"virtuelle"}</h3>
           <div className="grbl-console" role="log" aria-label={realMode?"Console GRBL réelle":"Console GRBL virtuelle"}>{snapshot.log.map(entry=><div key={entry.id}><span>{entry.direction}</span> {entry.text}</div>)}</div>
@@ -453,6 +466,16 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
           <p className="emergency-warning">Pause et interruption logicielles ne sont jamais un arrêt d’urgence physique.</p>
         </aside>
       </div>
+      <AutoLevelPanel
+        session={session}
+        snapshot={snapshot}
+        program={program}
+        manufacturing={manufacturing}
+        autoLevel={autoLevel}
+        referenceFingerprint={referenceFingerprint}
+        onChange={onAutoLevelChange}
+        onMessage={setMessage}
+      />
     </section>
   );
 }

@@ -35,13 +35,13 @@ async function installSerialMock(page: Page) {
     });
     const port = { readable, writable, async open(){ emit("Grbl 1.1h ['$' for help]\r\n") }, async close(){}, getInfo(){return {usbVendorId:6790,usbProductId:29987}} };
     Object.defineProperty(navigator,"serial",{configurable:true,value:{requestPort:async()=>port,addEventListener(){},removeEventListener(){}}});
-    Object.assign(window,{__serialWrites:writes});
+    Object.assign(window,{__serialWrites:writes,__setProbeActive:(value:boolean)=>{probeActive=value}});
   });
 }
 
 async function openMachine(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Machine virtuelle", exact: true }).click();
+  await page.getByRole("button", { name: "Atelier CNC", exact: true }).click();
 }
 
 test("P4 interface réelle reste bloquée jusqu’au diagnostic et à l’armement", async ({ page }) => {
@@ -49,7 +49,7 @@ test("P4 interface réelle reste bloquée jusqu’au diagnostic et à l’armeme
   await page.setViewportSize({ width: 1900, height: 1300 });
   await openMachine(page);
   await page.getByLabel("Mode machine").selectOption("real");
-  await expect(page.getByText("MACHINE RÉELLE · P4", { exact: true })).toBeVisible();
+  await expect(page.getByText("MACHINE RÉELLE · P5 AUTO-LEVEL", { exact: true })).toBeVisible();
   await expect(page.getByText("MOUVEMENTS RÉELS BLOQUÉS", { exact: true })).toBeVisible();
   await expect(page.locator(".jog-panel").getByRole("button", { name: "+1", exact: true }).first()).toBeDisabled();
   await page.getByRole("button", { name: "Connecter USB", exact: true }).click();
@@ -70,7 +70,7 @@ test("P4 interface réelle reste bloquée jusqu’au diagnostic et à l’armeme
   await expect(page.getByRole("button", { name: "Retour origine désactivé en P4" })).toBeDisabled();
   await page.screenshot({ path: "reports/P4-real-control.png", fullPage: true });
 });
-test("P4 palpage mocké applique 0,80 mm et ne propose aucun Auto-Level", async ({ page }) => {
+test("P4 palpage simple validé reste directement accessible en P5", async ({ page }) => {
   await installSerialMock(page); await openMachine(page);
   await page.getByLabel("Mode machine").selectOption("real");
   await page.getByRole("button", { name: "Connecter USB", exact: true }).click();
@@ -83,8 +83,8 @@ test("P4 palpage mocké applique 0,80 mm et ne propose aucun Auto-Level", async 
   await expect(page.getByRole("alert")).toContainText("inactive");
   await page.getByRole("button", { name: "Lancer un palpage confirmé", exact: true }).click();
   await expect(page.getByLabel("Console GRBL réelle")).toContainText("G92 Z0.800");
-  await expect(page.getByText("Auto-Level : réservé à P5", { exact: true })).toBeVisible();
-  await expect(page.getByText("Carte multipoint : interdite en P4", { exact: true })).toBeVisible();
+  await expect(page.getByText("Cuivre direct : validé matériellement en P4", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Auto-Level P5" })).toBeVisible();
 });
 
 test("P4 détecte proprement l’absence de Web Serial", async ({ page }) => {
@@ -93,5 +93,5 @@ test("P4 détecte proprement l’absence de Web Serial", async ({ page }) => {
   await page.getByLabel("Mode machine").selectOption("real");
   await expect(page.getByText("WEB SERIAL INDISPONIBLE DANS CE NAVIGATEUR", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Connecter USB", exact: true })).toBeDisabled();
-  await expect(page.getByText(/Aucun programme d’usinage ni démarrage de broche/)).toBeVisible();
+  await expect(page.getByText(/L’exécution réelle d’un programme d’usinage reste interdite/)).toBeVisible();
 });

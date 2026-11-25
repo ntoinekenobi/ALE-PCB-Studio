@@ -1,5 +1,7 @@
 # Rapport de qualification logicielle P4
 
+> Mise à jour du 25 novembre 2026 : l’utilisateur a ensuite validé matériellement la connexion USB GRBL, les jogs XYZ, les origines, le palpage avec plaque acier de 0,80 mm et le palpage direct du cuivre. P4 est figée au commit `a4cd5c1cff2c422c25e63596081c10120a58c38f`, tag `alp-p4-validated`.
+
 25 novembre 2026 — branche `codex/p4-real-cnc-control`.
 
 ## Référence et décision
@@ -19,7 +21,7 @@ La qualification **logicielle** P4 est réussie lorsque les suites indiquées ci
 - zéros X/Y/Z/XY par `G92`, sans écriture EEPROM ;
 - retour origine réel, homing `$H`, programme réel, broche et reprise automatique absents ou bloqués ;
 - palpage plaque 0,80 mm et cuivre direct 0 mm, contrôle M5/PROBE/`[PRB]`, remontée, double palpage et répétabilité ;
-- assistant de première mise en service en neuf confirmations indépendantes ;
+- assistant historique de première mise en service en neuf confirmations indépendantes, retiré du parcours normal après validation matérielle ;
 - mode virtuel P3 intégralement conservé.
 
 ## Sécurité vérifiée par logiciel
@@ -63,4 +65,4 @@ Les tests Web Serial utilisent exclusivement des mocks. Les captures représente
 - précision de la plaque de 0,80 mm et qualité du contact cuivre ;
 - efficacité d’une pause ou fermeture de navigateur sur la machine physique.
 
-P5 n’est pas commencée. La cartographie multipoint et l’Auto-Level restent bloqués. Attendre les essais matériels supervisés par l’utilisateur et sa validation explicite.
+Cette porte a été franchie par la validation matérielle déclarée par l’utilisateur. P5 a donc été autorisée sur une branche séparée. Le rapport automatisé historique ci-dessus reste volontairement daté de la livraison logicielle P4 et ne transforme pas les mocks en preuve matérielle.

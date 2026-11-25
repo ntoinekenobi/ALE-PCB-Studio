@@ -4,6 +4,7 @@ import {
   DEFAULT_PARAMS,
   newProject,
   operationFingerprint,
+  projectPhysicalFingerprint,
   seedTools,
   uid,
   type DisplayPrefs,
@@ -19,6 +20,7 @@ import {
   type ToolProfile,
   type WorkshopResult,
 } from "./project/model";
+import { invalidateHeightMap } from "./probe/height-map";
 import { detectKind, detectKinds } from "./project/detection";
 import {
   decodeProject,
@@ -145,7 +147,10 @@ export default function App() {
   }
   function edit(update: (p: Project) => Project, affectsCAM = true) {
     if (affectsCAM) invalidate();
-    replace(update(current.current));
+    let next = update(current.current);
+    if (affectsCAM && next.autoLevel.map && projectPhysicalFingerprint(next) !== next.autoLevel.map.referenceFingerprint)
+      next = { ...next, autoLevel: { map: invalidateHeightMap(next.autoLevel.map, "Projet, plaque ou paramètres d’usinage modifiés"), compensatedPrograms: [] } };
+    replace(next);
   }
   function display(key: keyof DisplayPrefs, value: number | boolean) {
     edit((p) => ({ ...p, display: { ...p.display, [key]: value } }), false);
@@ -671,6 +676,10 @@ export default function App() {
             name: program.fileName,
             text: program.gcode,
             toolDiameter: tool?.diameter ?? 1,
+            toolId: program.toolId,
+            toolAngle: tool?.angle ?? 0,
+            toolTipDiameter: tool?.tipDiameter ?? 0,
+            kind: program.kind,
           };
         });
       } else if (result) {
@@ -679,6 +688,10 @@ export default function App() {
             name: result.programName,
             text: result.cam.gcode,
             toolDiameter: result.cam.diameter,
+            toolId: tool?.id ?? "unknown",
+            toolAngle: tool?.angle ?? 0,
+            toolTipDiameter: tool?.tipDiameter ?? 0,
+            kind: op?.kind ?? "isolation",
           },
         ];
       }
@@ -700,6 +713,10 @@ export default function App() {
                 name: result.programName,
                 text: result.cam.gcode,
                 toolDiameter: result.cam.diameter,
+                toolId: tool?.id ?? "unknown",
+                toolAngle: tool?.angle ?? 0,
+                toolTipDiameter: tool?.tipDiameter ?? 0,
+                kind: op?.kind ?? "isolation",
               },
             ]
           : [],
@@ -821,7 +838,7 @@ export default function App() {
         </div>
         <div className="mode-pill">
           <i />
-          {machineOpen ? "Local · P4 protégé" : t("simulation")}
+          {machineOpen ? "Local · P5 Auto-Level" : t("simulation")}
         </div>
       </header>
       <nav className="command-bar" aria-label="Actions du projet">
@@ -854,7 +871,7 @@ export default function App() {
                 : void openMachineWorkspace()
             }
           >
-            Machine virtuelle
+            Atelier CNC
           </button>
         </div>
         <span>{t("localOnly")}</span>
@@ -883,16 +900,20 @@ export default function App() {
         }}
       />
       <div className="hardware-banner">
-        <span className="p1-tag">P4</span>
+        <span className="p1-tag">P5</span>
+        <span className="validated-phase" title="Jalon matériel validé par l’utilisateur">P4</span>
         <span className="validated-phase" title="Jalon logiciel validé">P3</span>
         <span className="validated-phase" title="Jalon fabrication simulée validé">P2</span>
         <strong>{t("hardwareWarning")}</strong>
-        <span>Pilotage manuel P4 uniquement · aucun programme réel · aucune broche</span>
+        <span>Cartographie P5 autorisée · aucun programme d’usinage réel · aucune broche pendant le palpage</span>
       </div>
       {machineOpen && (
         <MachineWorkspace
           initialPrograms={machinePrograms}
           manufacturing={project.manufacturing}
+          autoLevel={project.autoLevel}
+          referenceFingerprint={projectPhysicalFingerprint(project)}
+          onAutoLevelChange={(autoLevel) => edit((value) => ({ ...value, autoLevel }), false)}
           onClose={() => setMachineOpen(false)}
         />
       )}

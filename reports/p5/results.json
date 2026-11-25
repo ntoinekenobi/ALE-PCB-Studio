@@ -1,0 +1,33 @@
+{
+  "phase": "P5",
+  "date": "2026-11-25",
+  "executedAt": "2026-11-25T15:35:04.220Z",
+  "baselineCommit": "a4cd5c1cff2c422c25e63596081c10120a58c38f",
+  "baselineTag": "alp-p4-validated",
+  "environment": {
+    "node": "v24.14.0",
+    "os": "darwin",
+    "architecture": "arm64",
+    "cpu": "Apple M6"
+  },
+  "dependenciesUnchanged": true,
+  "lockfileUnchanged": true,
+  "vendorFilesUnchanged": true,
+  "p4HardwareValidationDeclaredByUser": true,
+  "physicalSerialAccessByCodex": false,
+  "physicalP5MappingValidated": false,
+  "manufacturingProgramExecutionEnabled": false,
+  "spindleControlEnabled": false,
+  "tests": {
+    "unitPassed": 113,
+    "browserProductionPassed": 29,
+    "browserDevelopmentPassed": 29
+  },
+  "p5": {
+    "firstTrialPoints": 25,
+    "interpolation": "bilinear",
+    "silentExtrapolation": false,
+    "compensatedAnalysisErrors": 0,
+    "exampleSegments": 323
+  }
+}

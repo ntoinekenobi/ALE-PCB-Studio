@@ -153,6 +153,8 @@ Les modes qui influencent les coordonnées doivent être établis et vérifiés 
 
 ## 6. Palpage et compensation
 
+**État P5 :** l’acquisition multipoint est implémentée dans `GrblSession.mapSurface`, le modèle persistant dans `probe/height-map.ts`, la planification dans `probe/planning.ts` et la transformation pure dans `probe/compensation.ts`. L’interface ne construit pas elle-même les corrections. Le compensé repasse l’analyseur indépendant P3 avant d’être enregistré avec l’original.
+
 ### Acquisition
 
 Le service de palpage possède exclusivement l’ordonnanceur. Après contrôle broche arrêtée et test électrique, chaque point suit : retrait à hauteur validée, déplacement XY, vérification d’entrée non déclenchée, G38.2 borné, réception du rapport de succès associé, acquittement et état cohérent, enregistrement, puis retrait. Aucune commande de palpage suivante n’est préchargée.

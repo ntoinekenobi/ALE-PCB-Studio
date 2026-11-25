@@ -1,22 +1,23 @@
 # Feuille de route et portes de validation
 
-25 novembre 2026 — ALP-0 à P3 validées ; P4A/P4B/P4C livrées pour qualification physique manuelle par l’utilisateur. Les phases sont des incréments vérifiables, pas un engagement de durée.
+25 novembre 2026 — ALP-0 à P4 validées ; P5 Auto-Level livrée logiciellement pour la première cartographie physique par l’utilisateur. Les phases sont des incréments vérifiables, pas un engagement de durée.
 
 ## 1. État réel du projet
 
-| Élément | État après P4 logiciel |
+| Élément | État après livraison P5 logicielle |
 | --- | --- |
 | ALP-0 et ALP-0B | Validés explicitement par l’utilisateur |
-| Références Git | ALP-0B : `4fffe2c` ; P1 : `d29b096` ; P2 : `c43259d` ; P3 : `e48c8a6` / `alp-p3-validated` |
+| Références Git | ALP-0B : `4fffe2c` ; P1 : `d29b096` ; P2 : `c43259d` ; P3 : `e48c8a6` ; P4 : `a4cd5c1` / `alp-p4-validated` |
 | P1 | Validée : atelier français, import multicouche, vue métrique, outils, IndexedDB, projets portables |
 | P2 | Faces contrôlées, isolation, perçage, dégagement, découpe, brut/fixations, ZIP multi-outil |
 | P3 | Analyse G-Code indépendante, import externe, profils machine, simulation et contrôleur GRBL virtuel |
-| P4 | Web Serial, diagnostic lecture seule, jogs unitaires, G92 et palpage Z simple protégés |
+| P4 | Validée matériellement par l’utilisateur : USB, XYZ, origines, plaque 0,80 mm et cuivre direct |
+| P5 | Grille réelle, carte 2D/3D persistante et compensation bilinéaire livrées ; essai physique à faire |
 | Moteur et dépendances | 26 fichiers amont, versions et lockfile inchangés ; cinq exports ALP-0B bit à bit identiques |
-| Tests | 104 tests logiciels ; 27 scénarios navigateur en production et 27 en développement |
-| Matériel | Aucun port réel ouvert par Codex ; qualification physique restant à faire par l’utilisateur |
+| Tests | 113 tests logiciels ; 29 scénarios navigateur en production et 29 en développement |
+| Matériel | P4 validée par l’utilisateur ; aucun port réel ouvert par Codex ; cartographie P5 non encore testée physiquement |
 | Déploiement | Aucun déploiement public ni push |
-| Suite | Essais physiques P4 progressifs ; P5 bloquée jusqu’à validation explicite |
+| Suite | Essai P5 20 × 20 mm / 5 mm / 25 points ; P6 bloquée jusqu’à validation explicite |
 
 ## 2. Progression proposée
 
@@ -76,21 +77,21 @@ Les six programmes P2 sont relus sans erreur bloquante. Le profil ALE CNC 3018 c
 
 **Porte G3 franchie :** validation explicite reçue ; commit `e48c8a6` tagué `alp-p3-validated` avant P4.
 
-### P4 — USB, diagnostic GRBL et pilotage manuel : livrée logiciellement
+### P4 — USB, diagnostic GRBL et pilotage manuel : validée
 
 Web Serial est isolé derrière l’abstraction P3. Le diagnostic lit seulement `$I`, `$$`, `$G`, `$#`, `$N` et `?`. Les jogs `$J=` sont unitaires, armés, bornés et sérialisés ; les origines emploient `G92`. Le palpage ponctuel vérifie M5, PROBE et `[PRB]`, compense la plaque 0,80 mm ou le cuivre direct 0 mm et permet la répétabilité au même point. `$H`, EEPROM, retour origine réel, programme réel et broche restent bloqués.
 
-**Qualification logicielle :** 14 tests P4 et 3 scénarios navigateur sur mocks, sans accès au port physique. **Porte suivante :** l’utilisateur exécute [FIRST_CONNECTION_GUIDE.md](FIRST_CONNECTION_GUIDE.md), consigne firmware, sens, vitesses et répétabilité, puis valide P4.
+**Porte franchie :** l’utilisateur a validé la connexion USB, les jogs XYZ, les origines, le palpage plaque 0,80 mm et le cuivre direct. Le jalon est figé au tag `alp-p4-validated`. L’assistant de mise en service a été retiré du parcours normal ; les commandes et protections P4 restent accessibles.
 
-### P5 — Cartographie et Auto-Level : spécifiée, non autorisée
+### P5 — Cartographie et Auto-Level : livrée logiciellement
 
 **Entrée :** qualification physique P4 validée, G38.2 confirmé sur la machine, références qualifiées, protections et arrêt indépendant disponibles.
 
-Qualifier d’abord le test manuel de contact, puis un palpage unique avec plaque de 0,80 mm. Comparer répétabilité plaque/cuivre direct et vitesses. Seulement ensuite : grille multipoint avant gravure, points invalides, visualisation, interpolation bilinéaire, segmentation et contrôle indépendant du G-Code compensé.
+Le panneau intégré planifie une zone automatique ou manuelle, offre 2,5/5/10 mm, cartographie prioritairement le cuivre direct, persiste la carte, affiche les vues 2D/3D et permet la remesure. La compensation bilinéaire segmente le G-Code, conserve l’original, tient compte de la géométrie V et repasse l’analyseur P3.
 
 Toute absence de `[PRB:…:1]`, point manquant, extrapolation, changement de XY/fixation ou position incertaine invalide la carte. Après changement d’outil, refaire Z et réconcilier explicitement la référence commune avant de conserver une carte.
 
-**Sortie :** rapport de répétabilité, carte complète, comparaison original/compensé et preuves de refus. P5 n’est pas démarrée.
+**Qualification logicielle :** 113 tests et 29 scénarios navigateur dans chacun des modes production/développement. L’essai navigateur réalise 25 points et génère un compensé sans erreur d’analyse. **Porte suivante :** l’utilisateur réalise la cartographie physique 20 × 20 mm / 5 mm, examine les valeurs et le compensé, puis valide P5. Aucun programme d’usinage réel n’est autorisé.
 
 ### P6 — Coupon cuivre supervisé
 
@@ -122,20 +123,20 @@ Pour chaque phase, conserver : commit ALE, versions tierces, corpus et empreinte
 | Port Clipper2 TS différent de l’amont | Îlots/tolérances incorrects | Tests différentiels et adaptateur remplaçable P1 |
 | Débit de segments compensés trop élevé | Affamement du planner, marques d’arrêt | Mesure taille/débit, tolérance et segmentation à qualifier après P3 |
 | Firmware/carte non prévu | Commandes ou buffers incompatibles | Champs `null`, diagnostic P4 en lecture seule |
-| Broche non contrôlable ou contact instable | Palpage dangereux/inutilisable | Vérification physique et procédure, aucune grille avant P5 |
+| Broche non contrôlable ou contact instable | Palpage dangereux/inutilisable | Vérification ouverte/contact/ouverte et M5 avant chaque carte P5 |
 | Veille, USB perdu, onglet fermé | Machine pouvant continuer | Arrêt matériel, pas de reprise automatique ; P4 invalide l’état mais ne garantit pas l’arrêt physique |
 | PCB change de forme après mesure | Profondeur d’isolation erronée | Fixation, répétabilité et points de contrôle P5/P6 |
 | Licence non résolue | Module non distribuable comme prévu | Notices tierces établies en ALP-0B ; licence du code original à choisir avant redistribution |
 
-## 5. Validation demandée après P4
+## 5. Validation demandée après P5
 
-ALP-0 à P3 sont validées. La présente revue porte sur le transport réel P4, ses gardes logicielles et la procédure d’essai physique.
+ALP-0 à P4 sont validées. La présente revue porte sur la cartographie réelle P5 et le G-Code compensé, sans exécution d’usinage.
 
-1. Revoir la qualification logicielle P4 et ses limites.
-2. Effectuer manuellement la première connexion et les essais progressifs documentés.
-3. Consigner firmware, sens, paramètres et répétabilité ; valider ou corriger P4.
-4. Ne pas démarrer P5 avant cette validation.
+1. Exécuter le test 20 × 20 mm / 5 mm / 25 points selon [AUTO_LEVEL.md](AUTO_LEVEL.md).
+2. Contrôler les 25 mesures, les points invalides éventuels, l’écart total et la répétabilité.
+3. Générer puis examiner l’original et le compensé, sans envoyer ce dernier à la CNC.
+4. Valider ou corriger P5 ; ne pas démarrer P6 avant cette validation.
 
 Le choix de licence du code original reste distinct pour une future redistribution. Aucun déploiement public n’est demandé.
 
-**Arrêt après livraison logicielle P4. P5, Auto-Level et exécution réelle de fabrication ne sont pas commencés.**
+**Arrêt après livraison logicielle P5. La cartographie physique reste à valider ; P6 et l’exécution réelle de fabrication ne sont pas commencées.**

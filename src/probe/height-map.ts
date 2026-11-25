@@ -1,4 +1,5 @@
-/** P3 data model only. No probing command or hardware transport exists here. */
+/** Persistent P5 height-map model. Hardware acquisition remains in GrblSession. */
+import type { ProbeMode } from "./planning";
 export interface HeightMapPoint {
   x: number;
   y: number;
@@ -8,7 +9,7 @@ export interface HeightMapPoint {
 
 export interface HeightMap {
   id: string;
-  source: "synthetic" | "future-real-probe";
+  source: "synthetic" | "real-probe" | "future-real-probe";
   x: number[];
   y: number[];
   points: HeightMapPoint[];
@@ -16,6 +17,10 @@ export interface HeightMap {
   toolId: string;
   createdAt: string;
   invalidatedReason: string | null;
+  mode?: ProbeMode;
+  plateThickness?: number;
+  referenceZ?: number;
+  spacing?: number;
 }
 
 export function validateHeightMap(map: HeightMap): HeightMap {
@@ -37,7 +42,21 @@ export function validateHeightMap(map: HeightMap): HeightMap {
     )
   )
     throw new Error("Carte de hauteur : point invalide");
+  if (map.referenceZ !== undefined && !Number.isFinite(map.referenceZ))
+    throw new Error("Carte de hauteur : référence Z invalide");
+  if (map.spacing !== undefined && (!Number.isFinite(map.spacing) || map.spacing < 0.5 || map.spacing > 100))
+    throw new Error("Carte de hauteur : espacement invalide");
   return map;
+}
+
+export function heightMapStats(map: HeightMap) {
+  validateHeightMap(map);
+  const valid = map.points.filter((point) => point.valid && point.z !== null),
+    invalid = map.points.length - valid.length;
+  if (!valid.length) return { count: 0, invalid, min: null, max: null, spread: null };
+  const values = valid.map((point) => point.z! - (map.referenceZ ?? valid[0].z!)),
+    min = Math.min(...values), max = Math.max(...values);
+  return { count: valid.length, invalid, min, max, spread: max - min };
 }
 
 export function invalidateHeightMap(

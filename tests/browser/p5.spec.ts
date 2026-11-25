@@ -1,0 +1,105 @@
+import { test, expect, type Page } from "@playwright/test";
+
+async function installSerialMock(page: Page) {
+  await page.addInitScript(() => {
+    const encoder = new TextEncoder();
+    let controller: ReadableStreamDefaultController<Uint8Array>;
+    let probeActive = false;
+    const writes: string[] = [];
+    const emit = (text: string) => {
+      for (const char of text) controller.enqueue(encoder.encode(char));
+    };
+    const status = () => `<Idle|MPos:0.000,0.000,0.000|WPos:0.000,0.000,0.000${probeActive ? "|Pn:P" : ""}>\r\n`;
+    const readable = new ReadableStream<Uint8Array>({ start(value) { controller = value } });
+    const writable = new WritableStream<Uint8Array>({
+      write(bytes) {
+        if (bytes.length === 1 && bytes[0] === 0x85) { writes.push("<JOG_CANCEL>"); emit(status()); return }
+        if (bytes.length === 1 && bytes[0] === 0x18) { writes.push("<RESET>"); emit("Grbl 1.1h ['$' for help]\r\n"); return }
+        const raw = new TextDecoder().decode(bytes);
+        if (raw === "?") { writes.push("?"); emit(status()); return }
+        if (raw === "!") { writes.push("!"); emit("<Hold:0|MPos:0,0,0|WPos:0,0,0>\r\n"); return }
+        const line = raw.trim(); writes.push(line);
+        const responses: Record<string,string> = {
+          "$I":"[VER:1.1h.20261125:P5-BROWSER-MOCK]\r\nok\r\n",
+          "$$":"$6=0\r\n$20=0\r\n$21=0\r\n$22=0\r\n$30=10000\r\n$31=0\r\n$100=800\r\n$101=800\r\n$102=800\r\n$110=1000\r\n$111=1000\r\n$112=200\r\n$120=50\r\n$121=50\r\n$122=20\r\n$130=300\r\n$131=180\r\n$132=45\r\nok\r\n",
+          "$G":"[GC:G0 G54 G17 G21 G90 G94 M5 M9]\r\nok\r\n",
+          "$#":"[G54:0,0,0]\r\n[PRB:0,0,0:0]\r\nok\r\n",
+          "$N":"$N0=\r\n$N1=\r\nok\r\n",
+        };
+        if (responses[line]) { emit(responses[line]); return }
+        if (line.startsWith("$J=")) { emit("ok\r\n<Idle|MPos:0.010,0,0|WPos:0.010,0,0>\r\n"); return }
+        if (line.includes("G38.2")) { probeActive=true; emit("[PRB:0.000,0.000,-0.050:1]\r\nok\r\n"); return }
+        if (line.startsWith("G0 Z")) probeActive=false;
+        emit("ok\r\n");
+      },
+    });
+    const port = { readable, writable, async open(){ emit("Grbl 1.1h ['$' for help]\r\n") }, async close(){}, getInfo(){return {usbVendorId:6790,usbProductId:29987}} };
+    Object.defineProperty(navigator,"serial",{configurable:true,value:{requestPort:async()=>port,addEventListener(){},removeEventListener(){}}});
+    Object.assign(window,{__serialWrites:writes,__setProbeActive:(value:boolean)=>{probeActive=value}});
+  });
+}
+
+const setProbe = (page: Page, value: boolean) => page.evaluate((active) => {
+  (window as unknown as {__setProbeActive:(value:boolean)=>void}).__setProbeActive(active);
+}, value);
+
+test("P5 affiche directement la grille 20 × 20 mm de 25 points sans assistant P4", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Atelier CNC", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Auto-Level P5" })).toBeVisible();
+  await expect(page.getByText(/25 points · durée estimée/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Test 20 × 20 mm · 25 points" })).toBeVisible();
+  await expect(page.getByText(/Première mise en service/)).toHaveCount(0);
+  await expect(page.getByLabel("Carte de hauteur 2D").locator("circle")).toHaveCount(25);
+});
+
+test("P5 cartographie 25 points, affiche 2D/3D et produit un G-Code compensé analysé", async ({ page }) => {
+  await installSerialMock(page);
+  await page.setViewportSize({ width: 1900, height: 1400 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Atelier CNC", exact: true }).click();
+  const source = [
+    "G17 G21 G90 G94",
+    "M3 S10000",
+    "G0 X0 Y0 Z2",
+    "G1 Z-0.1 F30",
+    "G1 X20 Y0 F100",
+    "G1 X20 Y20",
+    "G1 X0 Y20",
+    "G1 X0 Y0",
+    "G0 Z2",
+    "M5",
+    "M30",
+  ].join("\n");
+  await page.getByLabel("Mode machine").selectOption("real");
+  await page.getByRole("button", { name: "Connecter USB", exact: true }).click();
+  await page.getByText(/J’autorise uniquement/).click();
+  await page.getByRole("button", { name: "Lire le diagnostic", exact: true }).click();
+  await page.getByText(/Broche arrêtée, zone libre, main/).click();
+  await page.getByRole("button", { name: "Armer les mouvements réels", exact: true }).click();
+
+  const panel = page.getByRole("region", { name: "Auto-Level P5" });
+  await panel.getByText(/Broche arrêtée et zone libre/).click();
+  await setProbe(page, false);
+  await panel.getByRole("button", { name: "1. Sonde ouverte" }).click();
+  await setProbe(page, true);
+  await panel.getByRole("button", { name: "2. Contact outil-cuivre" }).click();
+  await setProbe(page, false);
+  await panel.getByRole("button", { name: "3. Retour inactif" }).click();
+  await expect(panel.getByText("Continuité vérifiée pour cette cartographie", { exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: "Lancer la cartographie", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Carte réelle enregistrée : 25 points", { timeout: 20_000 });
+  await expect(panel.getByText(/Valides 25 · invalides 0/)).toBeVisible();
+  await expect(panel.getByLabel("Surface de hauteur 3D amplifiée")).toBeVisible();
+  await page.locator('input[type="file"][accept=".nc,.gcode,.tap,.ngc"]').setInputFiles({
+    name: "p5-20x20.nc",
+    mimeType: "text/plain",
+    buffer: Buffer.from(source),
+  });
+  await panel.getByRole("button", { name: "Générer et analyser le G-Code compensé", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("G-Code compensé relu sans erreur", { timeout: 10_000 });
+  await expect(panel.getByText(/Analyse P3 : 0 erreur/)).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Exporter original" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Exporter compensé" })).toBeVisible();
+  await page.screenshot({ path: "reports/P5-auto-level.png", fullPage: true });
+});

@@ -1,8 +1,8 @@
 # ALE PCB Studio
 
-**P4 — transport Web Serial, pilotage manuel et palpage Z simple, livrée le 25 novembre 2026 pour qualification physique par l’utilisateur.** P3 est validée au commit `e48c8a6`, tag `alp-p3-validated`. Le moteur TraceMill, ses 26 fichiers amont et les versions de dépendances restent figés.
+**P5 — cartographie multipoint et compensation Auto-Level, livrée le 25 novembre 2026 pour essai physique par l’utilisateur.** P4 est validée matériellement par l’utilisateur et figée au commit `a4cd5c1`, tag `alp-p4-validated`. Le moteur TraceMill, ses 26 fichiers amont et les versions de dépendances restent figés.
 
-ALE PCB Studio prépare et simule isolation, perçage, dégagement et découpe de PCB. Aucun compte, abonnement ou backend métier n’est requis. **P4 permet une connexion USB choisie par l’utilisateur, le diagnostic, des jogs unitaires, des origines temporaires et un palpage ponctuel. L’exécution réelle de programmes, la broche, l’EEPROM, le homing et l’Auto-Level restent interdits. Les G-Code sont non validés pour une utilisation matérielle.**
+ALE PCB Studio prépare et simule isolation, perçage, dégagement et découpe de PCB. Aucun compte, abonnement ou backend métier n’est requis. **P5 permet une cartographie réelle du cuivre et produit un G-Code compensé analysé, mais n’autorise toujours ni l’exécution physique de programmes, ni la broche, ni l’EEPROM, ni le homing.**
 
 ## Lancer l’application
 
@@ -16,7 +16,7 @@ npm run dev
 
 Ouvrir [ALE PCB Studio](http://127.0.0.1:5173/). Si un serveur du projet est déjà actif sur ce port, le réutiliser. L’installation initiale nécessite Internet ; l’application fonctionne ensuite avec ses fichiers locaux, sans requête vers un service distant. Ne pas ouvrir `index.html` en `file://`.
 
-## Utilisation P2, simulateur P3 et pilotage P4
+## Utilisation P2 à P5
 
 1. Charger la carte de démonstration ou glisser les Gerber/Excellon dans l’atelier. Le bouton **Importer** accepte plusieurs fichiers simultanément, y compris le manifeste KiCad `.gbrjob`.
 2. Vérifier les rôles reconnus : cuivre supérieur/inférieur, perçages, contour Edge.Cuts **exporté en Gerber**. Attribuer explicitement les couches ambiguës. Un nom déjà présent remplace ce fichier dans le projet et invalide les parcours.
@@ -32,15 +32,17 @@ Pour un export KiCad, importer ensemble les fichiers cuivre, le contour Edge.Cut
 
 Le bouton **Charger le coupon de fabrication P2** charge un exemple KiCad asymétrique complet avec F.Cu/B.Cu, plan de masse, trois diamètres PTH, NPTH, contour intérieur et extérieur. La compensation Z reste limitée aux tests synthétiques historiques.
 
-Après calcul des opérations, **Machine virtuelle** analyse et simule les six programmes depuis leur texte G-Code final. L’espace accepte aussi des fichiers externes `.nc`, `.gcode`, `.tap` et `.ngc`, affiche les commandes non prises en charge, suit les états modaux et ne modifie jamais le fichier importé. Le contrôleur, les jogs, l’origine, le streaming et la console sont exclusivement virtuels ; aucun port série n’existe en P3.
+Après calcul des opérations, **Atelier CNC** analyse et simule les six programmes depuis leur texte G-Code final. L’espace accepte aussi des fichiers externes `.nc`, `.gcode`, `.tap` et `.ngc`, affiche les commandes non prises en charge, suit les états modaux et ne modifie jamais le fichier importé. Le mode virtuel reste disponible sans port série ; le mode réel est un choix explicite dans l’atelier.
 
 Le profil **ALE CNC 3018** conserve uniquement les caractéristiques confirmées : pas de fins de course ni homing, origines XY manuelles, sonde Z présente et plaque de contact de 0,80 mm. Courses, limites, vitesses, accélérations, broche, firmware, baud et buffer restent vides jusqu’au diagnostic réel. Le profil générique demeure séparé et entièrement indicatif.
 
 Les jogs virtuels proposent les pas 0,01/0,1/1/10 mm ou un pas personnalisé, une vitesse réglable, les zéros X/Y/Z/XY, annulation et retour XY0 après dégagement Z. Le panneau Palpage valide seulement des paramètres et modèles synthétiques ; il ne contient aucun G38.2 ni accès matériel.
 
-Dans l’espace Machine, choisir **Machine réelle · Web Serial** pour P4. Le bouton USB ouvre le sélecteur du navigateur ; aucune commande n’est envoyée automatiquement. Autoriser ensuite le diagnostic en lecture seule, examiner/exporter ses résultats, confirmer la zone libre et armer les mouvements. Les jogs réels sont unitaires et sérialisés. Les zéros utilisent `G92`, sans EEPROM. Consulter [FIRST_CONNECTION_GUIDE.md](FIRST_CONNECTION_GUIDE.md) avant le premier essai.
+Dans l’espace Machine, choisir **Machine réelle · Web Serial**. Le bouton USB ouvre le sélecteur du navigateur ; aucune commande n’est envoyée automatiquement. Autoriser ensuite le diagnostic en lecture seule, examiner/exporter ses résultats, confirmer la zone libre et armer les mouvements. Les jogs réels sont unitaires et sérialisés. Les zéros utilisent `G92`, sans EEPROM. Les commandes P4 validées restent directement accessibles ; l’ancien assistant de mise en service a été retiré du parcours normal.
 
-Le palpage P4C vérifie firmware GRBL 1.1, état modal `M5`, entrée PROBE, résultat `[PRB:…:1]` et retour inactif après remontée. La plaque applique 0,80 mm ; le cuivre direct applique 0 mm avec confirmation expérimentale. Aucun palpage ne démarre sans armement. Voir [PROBE_CALIBRATION.md](PROBE_CALIBRATION.md).
+Le palpage simple vérifie firmware GRBL 1.1, état modal `M5`, entrée PROBE, résultat `[PRB:…:1]` et retour inactif après remontée. La plaque applique 0,80 mm ; le cuivre direct applique 0 mm et a été validé matériellement par l’utilisateur.
+
+Le panneau **Auto-Level P5** propose la zone automatique du programme ou un rectangle manuel, les espacements 2,5/5/10 mm, une estimation, les vues 2D/3D et la compensation bilinéaire. Le premier essai préconfiguré est 20 × 20 mm avec 5 mm d’espacement, soit 25 points. Lire [AUTO_LEVEL.md](AUTO_LEVEL.md) avant l’essai : continuité ouverte/contact/ouverte obligatoire, broche arrêtée et pinces retirées avant tout futur usinage.
 
 ## Projets et outils
 
@@ -63,6 +65,7 @@ npm run report:p1
 npm run report:p2
 npm run report:p3
 npm run report:p4
+npm run report:p5
 ```
 
 Ou, avec Google Chrome déjà installé, exécuter toute la chaîne :
@@ -79,7 +82,7 @@ ALP_BROWSER_CHANNEL=chrome ALP_DEV_SERVER=1 npm run test:e2e
 
 Sous PowerShell, définir les variables séparément, par exemple `$env:ALP_BROWSER_CHANNEL = "chrome"`, puis `npm run qualify`. Windows reste une plateforme cible non exécutée dans ce rapport.
 
-**Résultats : 104 tests logiciels (90 historiques + 14 P4), 27 scénarios navigateur en production et 27 en développement.** Les tests P4 emploient des ports série simulés ; aucune CNC réelle n’a été contactée. Les cinq G-Code historiques sont comparés à leurs SHA-256. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé.
+**Résultats : 113 tests logiciels, 29 scénarios navigateur en production et 29 en développement.** Les tests P5 cartographient 25 points avec un port série simulé ; aucune CNC réelle n’a été contactée par Codex. Les cinq G-Code historiques sont comparés à leurs SHA-256. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé.
 
 Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) reste accessible, avec ses six scénarios conservés. Son placement de qualification à +5 mm est explicitement indiqué dans cette ancienne interface ; l’atelier P1 utilise le repère source.
 
@@ -87,6 +90,8 @@ Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) re
 
 | Document | Contenu |
 | --- | --- |
+| [P5_VALIDATION_REPORT.md](P5_VALIDATION_REPORT.md) | Qualification logicielle P5, résultats et porte d’essai physique |
+| [AUTO_LEVEL.md](AUTO_LEVEL.md) | Procédure 25 points, sécurité, carte et compensation |
 | [P4_VALIDATION_REPORT.md](P4_VALIDATION_REPORT.md) | Qualification logicielle P4 et séparation de la qualification physique |
 | [FIRST_CONNECTION_GUIDE.md](FIRST_CONNECTION_GUIDE.md) | Première connexion et essais manuels progressifs |
 | [GRBL_REAL_TRANSPORT.md](GRBL_REAL_TRANSPORT.md) | Web Serial, diagnostic, commandes et invariants |
@@ -106,6 +111,6 @@ Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) re
 | [CAM_ADAPTER.md](CAM_ADAPTER.md) | Adaptation du moteur, dont extension P2 |
 | [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) | Licences, attributions et redistribution |
 
-Captures de l’application : [pilotage réel P4 avec port mocké](reports/P4-real-control.png), [Machine virtuelle](reports/P3-machine-virtual.png), [G-Code bloqué](reports/P3-gcode-blocked.png), [lot de fabrication P2](reports/P2-manufacturing.png) et [fixation bloquante](reports/P2-stock-zones.png).
+Captures de l’application : [Auto-Level P5 avec 25 points simulés](reports/P5-auto-level.png), [pilotage réel P4 avec port mocké](reports/P4-real-control.png), [Machine virtuelle](reports/P3-machine-virtual.png), [G-Code bloqué](reports/P3-gcode-blocked.png), [lot de fabrication P2](reports/P2-manufacturing.png) et [fixation bloquante](reports/P2-stock-zones.png).
 
-Les documents d’architecture et d’audit initiaux restent disponibles : [spécification](PROJECT_SPECIFICATION.md), [audit](OPEN_SOURCE_AUDIT.md), [architecture](ARCHITECTURE.md), [sécurité](CNC_SAFETY.md), [plan de tests](TEST_PLAN.md), [rapport ALP-0B](QUALIFICATION_REPORT.md) et [rapport P1](P1_VALIDATION_REPORT.md). Le code original ALE reste sans licence de redistribution choisie ; les licences tierces sont conservées. **P5 n’est pas commencé. La qualification physique P4 doit être effectuée par l’utilisateur avant toute extension.**
+Les documents d’architecture et d’audit initiaux restent disponibles : [spécification](PROJECT_SPECIFICATION.md), [audit](OPEN_SOURCE_AUDIT.md), [architecture](ARCHITECTURE.md), [sécurité](CNC_SAFETY.md), [plan de tests](TEST_PLAN.md), [rapport ALP-0B](QUALIFICATION_REPORT.md) et [rapport P1](P1_VALIDATION_REPORT.md). Le code original ALE reste sans licence de redistribution choisie ; les licences tierces sont conservées. **La cartographie physique P5 doit maintenant être effectuée par l’utilisateur. Ne pas exécuter le G-Code compensé ni commencer P6 avant validation.**

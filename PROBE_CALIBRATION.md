@@ -1,6 +1,6 @@
 # Calibration du palpage Z — P4C
 
-P4 permet un palpage ponctuel et une mesure répétée au même point. La cartographie multipoint et l’Auto-Level restent interdits jusqu’à P5.
+P4 permet un palpage ponctuel et une mesure répétée au même point ; ces fonctions ont été validées matériellement par l’utilisateur. P5 ajoute la cartographie multipoint selon [AUTO_LEVEL.md](AUTO_LEVEL.md). Le présent document reste la référence pour la répétabilité au même point.
 
 ## Conditions obligatoires
 

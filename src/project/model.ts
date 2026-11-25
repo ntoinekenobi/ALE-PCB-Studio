@@ -6,6 +6,7 @@ import type {
   Point,
   SourceFile,
 } from "../cam/contracts";
+import type { HeightMap } from "../probe/height-map";
 
 export type LayerKind =
   | "top"
@@ -112,7 +113,23 @@ export interface Project {
   selectedOperation: string;
   display: DisplayPrefs;
   manufacturing: ManufacturingSetup;
+  autoLevel: AutoLevelProjectState;
 }
+export interface CompensatedProgramRecord {
+  name: string;
+  toolId: string;
+  originalGcode: string;
+  compensatedGcode: string;
+  mapId: string;
+  createdAt: string;
+  segmentLength: number;
+  analysisErrors: string[];
+}
+export interface AutoLevelProjectState {
+  map: HeightMap | null;
+  compensatedPrograms: CompensatedProgramRecord[];
+}
+export const EMPTY_AUTO_LEVEL: AutoLevelProjectState = { map: null, compensatedPrograms: [] };
 export interface ImportIssue {
   file: string;
   message: string;
@@ -289,7 +306,24 @@ export function newProject(tools = seedTools()): Project {
     selectedOperation: "",
     display: { ...DEFAULT_DISPLAY },
     manufacturing: structuredClone(DEFAULT_MANUFACTURING),
+    autoLevel: structuredClone(EMPTY_AUTO_LEVEL),
   };
+}
+
+const hashText = (text: string) => {
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index++) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+};
+export function projectPhysicalFingerprint(project: Project) {
+  return hashText(JSON.stringify({
+    layers: project.layers.map((layer) => [layer.id, layer.kind, hashText(layer.text)]),
+    operations: project.operations,
+    manufacturing: project.manufacturing,
+  }));
 }
 export function createOperation(
   layer: Layer,

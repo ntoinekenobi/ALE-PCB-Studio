@@ -264,6 +264,22 @@ P4 ajoute 14 tests logiciels et 3 scénarios navigateur, tous sur transports Web
 | JOG-01/04 | `$J=` unitaire, pas/vitesse, sérialisation, annulation 0x85 | suite P4 |
 | ORG-01/03 | G92 X/Y/Z/XY, aucune reprise ou retour origine réel | suite P4 |
 | PRB-01/04 | sonde active, absence contact, M5, `[PRB]`, 0,80 mm, double contact | suite P4 |
-| UI-04/05 | mode réel distinct, diagnostic/export, assistant neuf étapes, absence Web Serial | `tests/browser/p4.spec.ts` |
+| UI-04/05 | mode réel distinct, diagnostic/export, commandes directes, absence Web Serial | `tests/browser/p4.spec.ts` |
 
 Résultat attendu après passe finale : **104 tests logiciels, 27 scénarios navigateur en production et 27 en développement**, types/frontières/build réussis. Cela reste un niveau logiciel avec faux ports ; les critères matériels T3–T5 doivent être exécutés par l’utilisateur selon [FIRST_CONNECTION_GUIDE.md](FIRST_CONNECTION_GUIDE.md).
+
+## 17. Couverture exécutée en P5
+
+P4 a été validée matériellement par l’utilisateur. P5 ajoute 9 tests logiciels et 2 scénarios navigateur ; toutes les suites précédentes restent exécutées.
+
+| IDs visés | Contrôle P5 exécuté | Preuve |
+| --- | --- | --- |
+| HGT-01/02 | grille plane/inclinée, statistiques et interpolation bilinéaire | `tests/p5/auto-level.test.ts` |
+| HGT-03/08 | segmentation des lignes, corrections de coupe et dégagement | suite P5 et analyseur P3 |
+| HGT-04 | refus extrapolation, cellule incomplète et carte invalidée | suite P5 |
+| HGT-05/06 | référence Z, empreinte projet, outil et persistance du couple original/compensé | suite P5 et format projet |
+| HGT-07 | déformation > 2 mm et erreurs de l’analyseur bloquantes | suite P5 |
+| PRB-01/02/04 | M5, continuité ouverte/contact/ouverte, progression et arrêt au défaut | session GRBL + faux port navigateur |
+| UI-01/04 | panneau direct sans assistant, 25 points, vues 2D/3D et export double | `tests/browser/p5.spec.ts` |
+
+Résultat : **113 tests logiciels, 29 scénarios navigateur en production et 29 en développement**, types/frontières/build et rapport reproductible réussis. Le scénario complet utilise un faux port et ne remplace pas l’essai physique de la grille 20 × 20 mm. P6 et le G-Code d’usinage réel restent interdits.

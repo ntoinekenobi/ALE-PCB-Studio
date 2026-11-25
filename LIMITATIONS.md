@@ -1,6 +1,6 @@
-# Limitations connues — P4
+# Limitations connues — P5
 
-25 novembre 2026. P3 est validée et figée au tag `alp-p3-validated` ; P4 est livrée pour qualification physique par l’utilisateur. Aucun résultat logiciel n’autorise l’exécution réelle d’un programme de fabrication.
+25 novembre 2026. P4 est validée matériellement par l’utilisateur et figée au tag `alp-p4-validated` ; P5 est livrée logiciellement pour la cartographie physique. Aucun résultat logiciel n’autorise l’exécution réelle d’un programme de fabrication.
 
 ## Import et repères
 
@@ -35,17 +35,22 @@
 - Les arcs sont segmentés avec une flèche numérique cible de 0,02 mm. Cela ne modélise ni tolérance du firmware, ni planner, accélération, faux-rond, flexion ou état de surface.
 - La vue est 2D. La matière retirée est nominale et basée sur le diamètre déclaré ; aucune simulation volumique 3D qualifiée n’est livrée.
 - Le temps théorique ignore accélération réelle, latence USB, planner, arrêts aux angles et opérations manuelles.
-- Le transport Web Serial P4 est qualifié par mocks. Il ne prouve pas le convertisseur USB, le débit, les blocs de démarrage, la version de firmware ou les erreurs du contrôleur physique.
+- Le transport Web Serial est qualifié par mocks et P4 a été validée fonctionnellement par l’utilisateur. Cette validation ne constitue pas une caractérisation métrologique du convertisseur USB, du bruit de PROBE, du débit soutenu ou du comportement sous toutes les erreurs.
 - Après erreur, alarme, reset, interruption ou déconnexion virtuelle, la reprise automatique est interdite ; cela ne garantit pas que des mouvements déjà reçus par une machine réelle s’arrêteraient.
 - Rapides distincts visuellement, position XYZ et vitesse de lecture ; temps estimé par longueur/avance avec rapides hypothétiques de 600 mm/min. Pas d’accélérations, réception USB, planner, latence ou premier déplacement depuis une position physique connue.
 - Aucun réglage d’origine machine. Les exports conservent le repère source plus le placement explicite ; Z0 reste une convention théorique au-dessus du cuivre. Le brut et les rectangles de fixation sont numériques et intègrent le rayon de l’outil, mais ni pince/porte-outil 3D, ni courses réelles ne sont connus.
 - Le laboratoire historique ALP-0B reste accessible séparément et conserve son placement de test à +5 mm, indiqué dans cette interface. Ne pas confondre ses coordonnées avec les exports P1.
 - Codex n’a ouvert aucun port série réel. L’interface permet à l’utilisateur de sélectionner un port, lire le diagnostic, faire des jogs unitaires et palper ponctuellement. Aucune EEPROM, broche, mise à jour firmware, exécution de programme ou déploiement public.
-- P4 n’effectue qu’un palpage ponctuel ou répété au même point. Aucune carte réelle, compensation de parcours ou grille multipoint ; Auto-Level réservé à P5.
+- P5 cartographie une grille rectangulaire et interpole bilinéairement. Toute cellule incomplète ou coordonnée hors grille est refusée ; aucune extrapolation, triangulation, lissage ou reconstruction d’une plaque non rectangulaire.
 - Le profil CNC 3018 générique est entièrement indicatif. Les courses, limites, avances, accélération, broche, baud et buffer ne sont pas des mesures de notre machine.
 - Le profil **ALE CNC 3018** ne renseigne que les faits confirmés. Ses courses, limites, avances, accélérations, broche, firmware, baud et buffer restent explicitement inconnus. Les limites logicielles ne remplacent pas les fins de course absentes.
-- La plaque de contact de 0,80 mm, la sonde Z et les origines XY manuelles sont intégrées. G38.2, répétabilité et cuivre direct sont prêts logiciellement mais non qualifiés matériellement.
-- Les statistiques de répétabilité peuvent recevoir des mesures réelles P4, mais aucun seuil d’acceptation matériel n’est fixé. Aucun G-Code compensé issu d’une carte réelle n’est produit.
+- La plaque 0,80 mm, la sonde Z, les origines manuelles et le cuivre direct sont validés fonctionnellement par l’utilisateur. Aucun seuil métrologique de répétabilité ou de dérive n’est encore fixé.
+- La carte est liée à la session et aux références physiques. Une nouvelle session conserve les données comme trace mais les invalide volontairement ; elle ne permet pas de reprendre silencieusement un ancien compensé.
+- Le plafond de variation P5 est 2 mm et la segmentation maximale réglable 0,05–5 mm. Ces bornes sont des gardes logicielles, pas des valeurs recommandées pour la machine.
+- La vue 3D est une projection visuelle amplifiée, pas un maillage métrologique, une détection de bosses entre points ou une simulation volumique.
+- Le diamètre effectif V est théorique à la profondeur nominale ; il ignore faux-rond, flexion, usure, cuivre, adhésif et variation réelle de profondeur.
+- Les limites de profil sont contrôlées lorsqu’elles sont connues. La CNC n’ayant pas de fins de course et les courses restant non confirmées, le logiciel ne peut pas certifier l’espace physique ; l’opérateur doit vérifier chaque point.
+- Un G-Code original et un compensé sont produits et analysés, mais leur exécution réelle est désactivée. La cartographie physique P5 et la qualité de gravure ne sont pas encore validées.
 
 ## Persistance et interface
 
@@ -58,8 +63,8 @@
 - Vérification macOS ARM64/Chrome seulement. Windows, Edge, Safari, Firefox et écrans tactiles réels non exécutés. La vue étroite testée dans Chrome bureau n’est pas une qualification mobile.
 - npm et l’installation éventuelle de Chromium nécessitent Internet initialement. Ensuite le serveur local et les assets suffisent. Pas de PWA ni de lancement `file://` ; le serveur local doit rester accessible.
 - Résistance exhaustive aux fichiers hostiles, mémoire de pic et très grands circuits non qualifiées. Le worker est annulable mais n’est pas une isolation de sécurité système.
-- Le code original ALE reste sans licence de redistribution choisie ; licences tierces et notices conservées. P4 n’ajoute aucune dépendance. Aucun push ou déploiement public effectué.
+- Le code original ALE reste sans licence de redistribution choisie ; licences tierces et notices conservées. P5 n’ajoute aucune dépendance. Aucun push ou déploiement public effectué.
 
 ## Porte de validation
 
-Effectuer la qualification physique P4 avec l’utilisateur, corriger les éventuels défauts, puis obtenir sa validation. **Ne pas commencer P5, l’Auto-Level, la broche ou l’exécution de fabrication réelle.**
+Effectuer la cartographie physique P5 20 × 20 mm / 5 mm, examiner les 25 valeurs et le G-Code compensé, puis obtenir la validation de l’utilisateur. **Ne pas commencer P6, démarrer la broche ou exécuter un programme de fabrication réel.**

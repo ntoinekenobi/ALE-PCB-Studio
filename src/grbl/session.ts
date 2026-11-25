@@ -19,6 +19,7 @@ export interface RealProbeRequest {
   doubleProbe: boolean; secondFeed: number; spindleStoppedConfirmed: boolean;
   directCopperExperimentalConfirmed: boolean;
 }
+export interface HeightMapMeasurement { x: number; y: number; machineZ: number; surfaceWorkZ: number }
 export interface GrblSnapshot {
   state: SessionState; connected: boolean; transportKind: GrblTransport["kind"];
   firmware: string | null; firmwareCompatible: boolean;
@@ -59,6 +60,7 @@ export class GrblSession {
   private realMotionArmed = false;
   private commandInFlight = false;
   private diagnosticCompleted = false;
+  private mappingCancelRequested = false;
   private waiter: ResponseWaiter | null = null;
 
   constructor(private transport: GrblTransport, private profile: MachineProfile) {}
@@ -194,7 +196,7 @@ export class GrblSession {
     if (!confirmed) throw new Error("Confirmation explicite de la zone libre requise");
     if (!this.diagnosticCompleted) throw new Error("Diagnostic initial en lecture seule requis avant armement");
     if (!firmwareSupportsJogAndProbe(this.firmware)) throw new Error("GRBL 1.1 compatible non identifié — exécuter le diagnostic d’abord");
-    this.realMotionArmed = true; this.positionConfirmed = true;
+    this.mappingCancelRequested = false; this.realMotionArmed = true; this.positionConfirmed = true;
     this.record("SYS", "MOUVEMENTS RÉELS ARMÉS par confirmation explicite — mouvements unitaires uniquement"); this.publish();
   }
   disarmRealMotion() { this.disarm("Mouvements réels désarmés"); this.publish() }
@@ -278,6 +280,7 @@ export class GrblSession {
   private async waitUntilIdle(timeoutMs = 10_000) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
+      if (this.mappingCancelRequested) throw new Error("Cartographie interrompue par l’utilisateur");
       await this.transport.writeRealtime("?"); await sleep(80);
       if (this.state === "Idle") return;
       if (["Alarm", "Error", "Disconnected"].includes(this.state)) throw new Error(`Mouvement interrompu dans l’état ${this.state}`);
@@ -362,6 +365,105 @@ export class GrblSession {
       this.record("SYS", "Retirer les pinces crocodiles avant toute future utilisation de la broche"); await this.poll();
       return results;
     });
+  }
+  async mapSurface(
+    points: { x: number; y: number }[],
+    request: RealProbeRequest,
+    continuityVerified: boolean,
+    onProgress?: (completed: number, total: number, measurement: HeightMapMeasurement) => void,
+  ): Promise<HeightMapMeasurement[]> {
+    this.assertMotionAllowed();
+    if (!continuityVerified) throw new Error("Vérification électrique ouverte/contact/ouverte requise avant cartographie");
+    if (!request.spindleStoppedConfirmed) throw new Error("Confirmer que la broche est arrêtée");
+    if (request.plateThickness === 0 && !request.directCopperExperimentalConfirmed)
+      throw new Error("Confirmer le palpage direct du cuivre");
+    for (const [value, min, max, label] of [
+      [request.plateThickness, 0, 20, "Épaisseur"], [request.maxTravel, 0.1, 50, "Distance"],
+      [request.searchFeed, 1, 500, "Vitesse"], [request.retractHeight, 0.1, 20, "Remontée"],
+      [request.secondFeed, 1, 500, "Seconde vitesse"],
+    ] as const) if (!Number.isFinite(value) || value < min || value > max) throw new Error(`${label} de cartographie invalide`);
+    if (!points.length || points.length > 10_000 || points.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y)))
+      throw new Error("Liste de points de cartographie invalide");
+    this.mappingCancelRequested = false;
+    try { return await this.exclusive(async () => {
+      const modal = await this.lineAndWaitOk("$G");
+      if (!modal.some((line) => /^\[GC:.*\bM5\b/i.test(line)))
+        throw new Error("Arrêt de broche M5 non confirmé avant cartographie");
+      const measurements: HeightMapMeasurement[] = [];
+      const status = this.waitForResponse((line) => line.startsWith("<"), 2500);
+      await this.transport.writeRealtime("?"); await status;
+      if (this.probeActive) throw new Error("Sonde active avant cartographie");
+      const workOffset = {
+        x: this.mpos.x - this.wpos.x,
+        y: this.mpos.y - this.wpos.y,
+        z: this.mpos.z - this.wpos.z,
+      };
+      const outside = points.find((point) =>
+        (this.profile.limitsX && (point.x + workOffset.x < this.profile.limitsX.min || point.x + workOffset.x > this.profile.limitsX.max)) ||
+        (this.profile.limitsY && (point.y + workOffset.y < this.profile.limitsY.min || point.y + workOffset.y > this.profile.limitsY.max))
+      );
+      if (outside) throw new Error(`Point hors enveloppe logicielle : X${outside.x} Y${outside.y}`);
+      if (this.profile.limitsZ && (request.retractHeight + workOffset.z < this.profile.limitsZ.min || request.retractHeight + workOffset.z > this.profile.limitsZ.max))
+        throw new Error("Hauteur de dégagement hors enveloppe Z du profil");
+      await this.lineAndWaitOk("G90 G21");
+      for (const point of points) {
+        if (this.mappingCancelRequested) throw new Error("Cartographie interrompue par l’utilisateur");
+        this.state = "Run";
+        await this.lineAndWaitOk(`G0 Z${request.retractHeight.toFixed(3)}`, 10_000);
+        await this.waitUntilIdle(15_000);
+        this.state = "Run";
+        await this.lineAndWaitOk(`G0 X${point.x.toFixed(3)} Y${point.y.toFixed(3)}`, 15_000);
+        await this.waitUntilIdle(20_000);
+        const wcoZ = this.mpos.z - this.wpos.z;
+        let finalProbe: ProbeResult | null = null;
+        const probeOnce = async (feed: number) => {
+          this.lastProbe = null; this.state = "Probe";
+          await this.lineAndWaitOk(`G38.2 Z-${request.maxTravel.toFixed(3)} F${feed.toFixed(0)}`, 30_000);
+          const result = this.lastProbe as ProbeResult | null;
+          if (!result?.success) throw new Error(`Palpage sans contact au point X${point.x} Y${point.y}`);
+          finalProbe = { ...result };
+          await this.lineAndWaitOk("G91");
+          this.state = "Run";
+          await this.lineAndWaitOk(`G0 Z${request.retractHeight.toFixed(3)}`, 10_000);
+          await this.waitUntilIdle(15_000);
+          await this.lineAndWaitOk("G90");
+          const inactive = this.waitForResponse((line) => line.startsWith("<"), 2500);
+          await this.transport.writeRealtime("?"); await inactive;
+          if (this.probeActive) throw new Error(`Sonde encore active après X${point.x} Y${point.y}`);
+        };
+        await probeOnce(request.searchFeed);
+        if (request.doubleProbe) await probeOnce(request.secondFeed);
+        const measured = finalProbe as ProbeResult | null;
+        if (!measured) throw new Error("Résultat de palpage absent");
+        const measurement = {
+          x: point.x, y: point.y, machineZ: measured.z,
+          surfaceWorkZ: measured.z - wcoZ - request.plateThickness,
+        };
+        measurements.push(measurement);
+        onProgress?.(measurements.length, points.length, measurement);
+      }
+      this.state = "Idle";
+      this.record("SYS", `Cartographie terminée : ${measurements.length} point(s), aucune origine modifiée`);
+      this.record("SYS", "Retirer les pinces crocodiles avant tout futur usinage");
+      return measurements;
+    }); } catch (error) {
+      if (!this.mappingCancelRequested && this.transport.connected) {
+        this.mappingCancelRequested = true;
+        try { await this.transport.writeRealtime("!") } catch { /* la déconnexion est déjà un arrêt de la session */ }
+        this.disarm("Cartographie arrêtée au premier défaut — références invalidées");
+        this.record("SYS", "Hold demandé après l’échec de cartographie ; aucune reprise automatique");
+        this.publish();
+      }
+      throw error;
+    }
+  }
+  async cancelHeightMapping() {
+    this.mappingCancelRequested = true;
+    this.rejectWaiter(new Error("Cartographie interrompue par l’utilisateur"));
+    if (this.transport.connected) await this.transport.writeRealtime("!");
+    this.disarm("Cartographie interrompue — références et armement invalidés");
+    this.record("SYS", "Hold demandé ; utiliser la coupure physique si nécessaire");
+    this.publish();
   }
   dispose() {
     this.rejectWaiter(new Error("Session fermée")); this.unsubscribe?.(); this.unsubscribe = null; this.listeners.clear();

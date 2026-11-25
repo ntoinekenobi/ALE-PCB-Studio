@@ -1,6 +1,6 @@
 # Sécurité CNC et règles de fonctionnement
 
-> Mise à jour P4, 25/11/2026 : Web Serial, jogs et palpage ponctuel sont implémentés, mais testés uniquement avec des ports simulés. Codex n’a connecté aucune CNC réelle. Résultats et procédure : [P4_VALIDATION_REPORT.md](P4_VALIDATION_REPORT.md) et [FIRST_CONNECTION_GUIDE.md](FIRST_CONNECTION_GUIDE.md).
+> Mise à jour P5, 25/11/2026 : la connexion, les jogs, les origines et les deux modes de palpage P4 ont été validés matériellement par l’utilisateur. La cartographie et la compensation P5 sont livrées logiciellement ; Codex n’a connecté aucune CNC réelle. Procédure : [AUTO_LEVEL.md](AUTO_LEVEL.md).
 
 
 24 novembre 2026 — exigences de conception et protocole de qualification futur. **Aucune étape matérielle ci-dessous n’a été exécutée en phase 0.** Les commandes citées servent à spécifier le logiciel ; ce document n’est pas un programme à envoyer à la CNC.
@@ -68,11 +68,11 @@ Le bouton « mettre à zéro » modifie uniquement l’axe demandé dans un cont
 
 La broche possède une commande explicite et une plage de consigne issue du profil qualifié. Les paramètres `$30/$31/$32` sont lus, pas changés automatiquement. Le contrôle d’une broche en mode laser, une plage inconnue ou une alimentation manuelle non documentée bloque la procédure tant que le fonctionnement n’est pas compris.
 
-## 6. Procédure de palpage à qualifier
+## 6. Procédure de palpage et cartographie
 
 **Préconditions :** broche physiquement immobile, source d’entraînement neutralisée si nécessaire, pince et câblage sécurisés, outil conducteur, contact testé, état machine Idle frais, offsets connus, course Z et avance validées.
 
-Deux modes sont prévus : plaque d’acier de 0,80 mm, où le contact place la pointe à Z = +0,80 mm au-dessus de la surface de référence, et contact direct du cuivre avec épaisseur 0. Le second reste à qualifier et ne doit pas être supposé plus répétable. Dans les deux cas, tester manuellement contact puis séparation avant tout mouvement et exploiter `[PRB:…:1]` ; `ok` seul ne prouve aucun contact.
+Deux modes sont prévus : plaque d’acier de 0,80 mm, où le contact place la pointe à Z = +0,80 mm au-dessus de la surface de référence, et contact direct du cuivre avec épaisseur 0. Les deux ont été validés fonctionnellement par l’utilisateur en P4, sans mesure métrologique comparative de répétabilité. Dans les deux cas, tester manuellement contact puis séparation avant tout mouvement et exploiter `[PRB:…:1]` ; `ok` seul ne prouve aucun contact.
 
 Avant la grille, vérifier l’état ouvert et l’état fermé du circuit avec l’outil immobile. Une broche annoncée arrêtée par GRBL mais encore en roue libre n’autorise pas le palpage. L’absence d’un champ d’état ne vaut pas confirmation d’arrêt.
 
@@ -110,12 +110,12 @@ Conserver journaux TX/RX horodatés, version du profil, état de référence et 
 
 Les critères détaillés et scénarios de panne sont dans [TEST_PLAN.md](TEST_PLAN.md). Une case « simulation réussie » n’autorise jamais de cocher « essai matériel réussi ».
 
-## 9. État des invariants après P4 logiciel
+## 9. État des invariants après P5 logiciel
 
 SAFE-01, SAFE-04, SAFE-05, SAFE-07, SAFE-09 et SAFE-10 disposent de preuves logicielles sur les chemins virtuel et Web Serial mocké : transport isolé, aucune commande automatique à l’ouverture, diagnostic en lecture seule, blocage des programmes réels, états distincts, sérialisation des jogs et absence de reprise automatique. Ces preuves ne qualifient pas le contrôleur physique, le câblage ou l’arrêt d’un mouvement déjà accepté par GRBL.
 
 Pause, annulation de jog, interruption, fermeture du navigateur et reset restent accompagnés d’un avertissement : aucun n’est un arrêt d’urgence. Sans fins de course, `$H` est absent et les positions absolues sont invalidées après connexion, bannière, alarme, reset ou déconnexion. Aucun `$X` automatique n’est envoyé.
 
-Le palpage P4 impose M5 relu dans `$G`, entrée PROBE inactive avant descente, `[PRB:…:1]`, remontée et entrée inactive avant `G92 Z…`. Un défaut ne modifie pas l’origine Z. La plaque vaut 0,80 mm ; le cuivre direct 0 mm reste expérimental. Les pinces doivent être retirées avant toute future broche.
+Le palpage simple impose M5 relu dans `$G`, entrée PROBE inactive avant descente, `[PRB:…:1]`, remontée et entrée inactive avant `G92 Z…`. Un défaut ne modifie pas l’origine Z. La plaque vaut 0,80 mm ; le cuivre direct 0 mm a été validé par l’utilisateur. Les pinces doivent être retirées avant toute future broche.
 
-La qualification physique incombe à l’utilisateur selon [FIRST_CONNECTION_GUIDE.md](FIRST_CONNECTION_GUIDE.md). P5 et l’Auto-Level restent interdits.
+La carte P5 exige en plus le cycle électrique ouverte/contact/ouverte, n’écrit aucun `G92`, s’arrête au premier défaut et devient invalide dès que les références physiques sont incertaines. L’extrapolation, une cellule incomplète et un outil différent sont bloqués. La qualification physique de la carte incombe à l’utilisateur selon [AUTO_LEVEL.md](AUTO_LEVEL.md). L’exécution réelle du G-Code compensé reste interdite.

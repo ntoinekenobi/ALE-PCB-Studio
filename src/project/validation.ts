@@ -8,7 +8,10 @@ import {
   type Operation,
   type Project,
   type ToolProfile,
+  EMPTY_AUTO_LEVEL,
+  type AutoLevelProjectState,
 } from "./model";
+import { validateHeightMap, type HeightMap } from "../probe/height-map";
 const fail = (message: string): never => {
   throw new Error(message);
 };
@@ -241,6 +244,40 @@ export function validateProject(value: unknown): Project {
   if (selectedOperation && !operations.some((o) => o.id === selectedOperation))
     fail("Opération sélectionnée absente");
   if (!Number.isFinite(Date.parse(str(p.updatedAt)))) fail("Date de projet invalide");
+  const rawAuto = p.autoLevel === undefined ? EMPTY_AUTO_LEVEL : obj(p.autoLevel);
+  let map: HeightMap | null = null;
+  if (rawAuto.map !== null && rawAuto.map !== undefined) {
+    const rawMap = obj(rawAuto.map), rawPoints = array(rawMap.points, 10_000);
+    map = validateHeightMap({
+      id: str(rawMap.id),
+      source: one(rawMap.source, ["synthetic", "real-probe", "future-real-probe"]),
+      x: array(rawMap.x, 1000).map((value) => num(value, -5000, 5000)),
+      y: array(rawMap.y, 1000).map((value) => num(value, -5000, 5000)),
+      points: rawPoints.map((value) => {
+        const point = obj(value), valid = bool(point.valid);
+        return { x: num(point.x, -5000, 5000), y: num(point.y, -5000, 5000), z: point.z === null ? null : num(point.z, -50, 50), valid };
+      }),
+      referenceFingerprint: str(rawMap.referenceFingerprint, 500),
+      toolId: str(rawMap.toolId),
+      createdAt: str(rawMap.createdAt),
+      invalidatedReason: rawMap.invalidatedReason === null ? null : str(rawMap.invalidatedReason, 500),
+      mode: rawMap.mode === undefined ? undefined : one(rawMap.mode, ["plate", "direct-copper"] as const),
+      plateThickness: rawMap.plateThickness === undefined ? undefined : num(rawMap.plateThickness, 0, 20),
+      referenceZ: rawMap.referenceZ === undefined ? undefined : num(rawMap.referenceZ, -50, 50),
+      spacing: rawMap.spacing === undefined ? undefined : num(rawMap.spacing, 0.5, 100),
+    });
+  }
+  const compensatedPrograms = array(rawAuto.compensatedPrograms ?? [], 50).map((value) => {
+    const record = obj(value);
+    return {
+      name: str(record.name), toolId: str(record.toolId),
+      originalGcode: str(record.originalGcode, 5_000_000),
+      compensatedGcode: str(record.compensatedGcode, 10_000_000),
+      mapId: str(record.mapId), createdAt: str(record.createdAt),
+      segmentLength: num(record.segmentLength, 0.05, 5),
+      analysisErrors: array(record.analysisErrors, 100).map((item) => str(item, 500)),
+    };
+  }) as AutoLevelProjectState["compensatedPrograms"];
   return {
     format: "ALE-PCB",
     version: 1,
@@ -253,6 +290,7 @@ export function validateProject(value: unknown): Project {
     selectedOperation,
     display,
     manufacturing,
+    autoLevel: { map, compensatedPrograms },
   };
 }
 export function decodeProject(text: string): Project {

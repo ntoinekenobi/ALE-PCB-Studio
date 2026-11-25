@@ -262,6 +262,16 @@ test("P1 bibliothèque créer modifier dupliquer supprimer et persister", async 
   await page
     .getByRole("button", { name: "Bibliothèque d’outils", exact: true })
     .click();
+  await expect(page.getByRole("heading", { name: "Mes outils", exact: true })).toBeVisible();
+  await expect(page.getByText("T01 · CncFraises PJ1D30EVOMAX", { exact: true })).toBeVisible();
+  await expect(page.getByText("T02 · CncFraises FC2D1004FTEVO", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Modifier T01 · CncFraises PJ1D30EVOMAX", exact: true }).click();
+  await expect(page.getByLabel("Outil · Profondeur expérimentale", { exact: true })).toHaveValue("0.06");
+  await page.getByLabel("Outil · Profondeur expérimentale", { exact: true }).fill("0.07");
+  await page.getByRole("button", { name: "Enregistrer l’outil", exact: true }).click();
+  await page.getByRole("button", { name: "Modifier T02 · CncFraises FC2D1004FTEVO", exact: true }).click();
+  await expect(page.locator(".tool-editor select")).toHaveValue("endmill");
+  await page.getByRole("button", { name: "Annuler", exact: true }).click();
   await page
     .getByRole("button", { name: "Créer un outil", exact: true })
     .click();
@@ -326,6 +336,12 @@ test("P1 bibliothèque créer modifier dupliquer supprimer et persister", async 
   await expect(
     page.getByLabel("Outil · Diamètre de l’extrémité", { exact: true }),
   ).toHaveValue("0.15");
+  await page.getByRole("button", { name: "Annuler", exact: true }).click();
+  await page.getByRole("button", { name: "Modifier T01 · CncFraises PJ1D30EVOMAX", exact: true }).click();
+  await expect(page.getByLabel("Outil · Profondeur expérimentale", { exact: true })).toHaveValue("0.07");
+  await page.getByLabel("Outil · Profondeur expérimentale", { exact: true }).fill("0.06");
+  await page.getByRole("button", { name: "Enregistrer l’outil", exact: true }).click();
+  await page.getByRole("button", { name: "Modifier T01 · CncFraises PJ1D30EVOMAX", exact: true }).click();
   await page.locator(".tool-table").evaluate(el=>{el.scrollTop=0});
   await page.screenshot({ path: "reports/P1-tools.png", fullPage: true });
 });
@@ -346,7 +362,7 @@ test("P1 projet portable, round-trip et rejet version future", async ({
     content = await fs.readFile((await saved.path())!, "utf8");
   const json = JSON.parse(content);
   expect(json.layers).toHaveLength(4);
-  expect(json.tools.find((t: { id: string }) => t.id === "v30").angle).toBe(60);
+  expect(json.tools.find((t: { id: string }) => t.id === "cncfraises-pj1d30evomax").angle).toBe(60);
   expect(json.gcode).toBeUndefined();
   await page.getByRole("button", { name: "Fermer", exact: true }).click();
   await page

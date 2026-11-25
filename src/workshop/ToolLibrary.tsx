@@ -15,6 +15,10 @@ export function ToolLibrary({
   const [draft, setDraft] = useState<ToolProfile | null>(null),
     [error, setError] = useState(""),
     [saving, setSaving] = useState(false);
+  const groups = [
+    { label: "Mes outils", tools: tools.filter((tool) => tool.category === "my-tools" || (!tool.category && !tool.example)) },
+    { label: "Outils exemples", tools: tools.filter((tool) => tool.category === "examples" || (!tool.category && tool.example)) },
+  ];
   const persist = async (next: ToolProfile[]) => {
     setSaving(true);
     setError("");
@@ -30,8 +34,7 @@ export function ToolLibrary({
   return (
     <div className="tool-library">
       <p className="notice">
-        {t("example")}. Les fraises et forets peuvent être catalogués ; leur
-        génération CAM reste hors P1.
+        Les paramètres marqués expérimentaux doivent être qualifiés sur le matériau réel. Une fraise FishTail reste une fraise cylindrique et n’est jamais assimilée automatiquement à un foret PCB.
       </p>
       <button
         onClick={() =>
@@ -45,7 +48,9 @@ export function ToolLibrary({
             feedXY: 100,
             feedZ: 30,
             spindle: 10000,
-            example: true,
+            example: false,
+            category: "my-tools",
+            experimental: true,
           })
         }
         disabled={saving}
@@ -53,16 +58,26 @@ export function ToolLibrary({
         {t("toolNew")}
       </button>
       <div className="tool-table">
-        {tools.map((tool) => (
-          <div className="tool-row" key={tool.id}>
+        {groups.map((group) => <section className="tool-group" key={group.label}>
+          <h3>{group.label}</h3>
+          {group.tools.map((tool) => {
+            const effective = tool.kind === "vbit" && tool.presetDepth !== undefined
+              ? tool.tipDiameter + 2 * tool.presetDepth * Math.tan(tool.angle * Math.PI / 360)
+              : null;
+            return <div className="tool-row" key={tool.id}>
             <div>
               <strong>{tool.name}</strong>
               <small>
                 {tool.kind === "vbit"
                   ? `${tool.angle}° · extrémité ${tool.tipDiameter} mm`
                   : `Ø ${tool.diameter} mm`}{" "}
-                · {t("example")}
+                · {tool.reference ?? "sans référence"} · {tool.experimental ? "PARAMÈTRES EXPÉRIMENTAUX" : t("example")}
               </small>
+              {(tool.manufacturer || tool.toolType || tool.material) && <small>{[tool.manufacturer, tool.toolType, tool.material].filter(Boolean).join(" · ")}</small>}
+              {(tool.shankDiameter || tool.fluteLength || tool.overallLength) && <small>Queue Ø{tool.shankDiameter ?? "—"} mm · utile {tool.fluteLength ?? "—"} mm · totale {tool.overallLength ?? "—"} mm · {tool.flutes ?? "—"} dent(s)</small>}
+              {effective !== null && <small>À {tool.presetDepth!.toFixed(3)} mm : diamètre effectif {effective.toFixed(4)} mm · {tool.presetPasses} passe · Auto-Level {tool.autoLevelSpacing} mm</small>}
+              {tool.directCopperProbe && <small>Compatible palpage électrique direct du cuivre</small>}
+              {tool.centerCutting && <small>Coupe au centre</small>}
             </div>
             <button
               aria-label={`Modifier ${tool.name}`}
@@ -98,7 +113,8 @@ export function ToolLibrary({
               {t("remove")}
             </button>
           </div>
-        ))}
+          })}
+        </section>)}
       </div>
       {draft && (
         <form
@@ -143,6 +159,16 @@ export function ToolLibrary({
                 <option value="drill">Foret PCB</option>
               </select>
             </label>
+            {([
+              { key: "reference", label: "Référence" },
+              { key: "manufacturer", label: "Fabricant" },
+              { key: "toolType", label: "Type détaillé" },
+              { key: "material", label: "Matériau" },
+            ] as const).map(({ key, label }) => (
+              <label key={key}>{label}
+                <input aria-label={`Outil · ${label}`} value={draft[key] ?? ""} onChange={(event) => setDraft({ ...draft, [key]: event.target.value || undefined })}/>
+              </label>
+            ))}
             {(
               [
                 "angle",
@@ -165,6 +191,26 @@ export function ToolLibrary({
                   }
                 />
               </label>
+            ))}
+            {([
+              { key: "flutes", label: "Nombre de dents" },
+              { key: "shankDiameter", label: "Diamètre de queue" },
+              { key: "fluteLength", label: "Longueur utile" },
+              { key: "overallLength", label: "Longueur totale" },
+              { key: "presetDepth", label: "Profondeur expérimentale" },
+              { key: "presetPasses", label: "Passes expérimentales" },
+              { key: "autoLevelSpacing", label: "Grille Auto-Level" },
+            ] as const).map(({ key, label }) => (
+              <label key={key}>{label}
+                <input aria-label={`Outil · ${label}`} type="number" step="any" value={draft[key] ?? ""} onChange={(event) => setDraft({ ...draft, [key]: event.target.value === "" ? undefined : event.target.valueAsNumber })}/>
+              </label>
+            ))}
+            {([
+              { key: "centerCutting", label: "Coupe au centre" },
+              { key: "directCopperProbe", label: "Palpage cuivre direct" },
+              { key: "experimental", label: "Paramètres expérimentaux" },
+            ] as const).map(({ key, label }) => (
+              <label className="check-row" key={key}><input type="checkbox" checked={draft[key] ?? false} onChange={(event) => setDraft({ ...draft, [key]: event.target.checked })}/>{label}</label>
             ))}
           </div>
           <button className="primary" disabled={saving}>

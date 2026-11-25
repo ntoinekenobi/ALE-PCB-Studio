@@ -44,6 +44,8 @@ Le palpage simple vérifie firmware GRBL 1.1, état modal `M5`, entrée PROBE, r
 
 Le panneau **Auto-Level P5** propose la zone automatique du programme ou un rectangle manuel, les espacements 2,5/5/10 mm, une estimation, les vues 2D/3D et la compensation bilinéaire. Le premier essai préconfiguré est 20 × 20 mm avec 5 mm d’espacement, soit 25 points. Lire [AUTO_LEVEL.md](AUTO_LEVEL.md) avant l’essai : palpage Z0 contrôlé obligatoire, broche arrêtée et pinces retirées avant tout futur usinage.
 
+La catégorie **Mes outils** contient les références physiques CncFraises T01 `PJ1D30EVOMAX` et T02 `FC2D1004FTEVO`. T01 est le choix initial d’une nouvelle isolation avec 0,06 mm, 100/30 mm/min, une passe et grille Auto-Level 5 mm ; son diamètre effectif théorique est calculé par la formule V-Cut (0,1322 mm à 0,06 mm). T02 est enregistrée comme fraise FishTail Ø1 mm à deux dents, coupe au centre : elle n’est pas proposée comme foret PCB. Tous les paramètres d’usinage associés restent modifiables et explicitement expérimentaux ; la consigne de broche initiale reste une valeur logicielle non qualifiée, pas une mesure de vitesse réelle.
+
 ## Projets et outils
 
 **Enregistrer** écrit dans IndexedDB les sources, outils, opérations, paramètres et préférences. Projet et bibliothèque sont écrits dans une transaction atomique ; une erreur reste affichée et le projet reste marqué non enregistré. Les modifications de bibliothèque effectuées dans son dialogue sont persistées immédiatement ; les modifications de géométrie depuis le panneau droit sont conservées avec **Enregistrer**. Un outil utilisé ne peut pas être supprimé avant réaffectation de ses opérations.
@@ -82,7 +84,7 @@ ALP_BROWSER_CHANNEL=chrome ALP_DEV_SERVER=1 npm run test:e2e
 
 Sous PowerShell, définir les variables séparément, par exemple `$env:ALP_BROWSER_CHANNEL = "chrome"`, puis `npm run qualify`. Windows reste une plateforme cible non exécutée dans ce rapport.
 
-**Résultats : 114 tests logiciels, 29 scénarios navigateur en production et 29 en développement.** Les tests P5 cartographient 25 points avec un port série simulé ; aucune CNC réelle n’a été contactée par Codex. Les cinq G-Code historiques sont comparés à leurs SHA-256. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé.
+**Résultats : 117 tests logiciels, 29 scénarios navigateur en production et 29 en développement.** Les tests P5 cartographient 25 points avec un port série simulé ; aucune CNC réelle n’a été contactée par Codex. Les cinq G-Code historiques sont comparés à leurs SHA-256. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé.
 
 Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) reste accessible, avec ses six scénarios conservés. Son placement de qualification à +5 mm est explicitement indiqué dans cette ancienne interface ; l’atelier P1 utilise le repère source.
 

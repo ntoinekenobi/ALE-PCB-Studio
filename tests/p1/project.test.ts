@@ -15,7 +15,11 @@ import {
   parseGerberJob,
 } from "../../src/project/detection";
 import {
+  CNCFRAISES_T01_ID,
+  CNCFRAISES_T02_ID,
+  cncFraisesTools,
   createOperation,
+  mergeCncFraisesTools,
   newProject,
   operationFingerprint,
   seedTools,
@@ -241,8 +245,9 @@ describe("Import commun et repères P1", () => {
 });
 describe("Adaptation CAM P1", () => {
   it("parcours dans le repère source, cuivre intact et estimation indépendante des avances", () => {
-    const p = project(),
-      r = calculateWorkshop(p, p.selectedOperation);
+    const p = project();
+    p.operations[0].params.depth = DEFAULT_TOOL.depth;
+    const r = calculateWorkshop(p, p.selectedOperation);
     expect(r.cam.board.bounds.minX).toBe(4);
     expect(r.cam.board.drills[0].x).toBe(5);
     expect(r.cam.exportAllowed).toBe(true);
@@ -310,7 +315,7 @@ describe("Adaptation CAM P1", () => {
     const p = project();
     p.operations[0].params.width = 0.3;
     const r = calculateWorkshop(p, p.selectedOperation);
-    expect(r.passes).toBe(3);
+    expect(r.passes).toBe(4);
     expect(r.isolationWidth).toBeGreaterThanOrEqual(0.3);
     expect(r.cam.exportAllowed).toBe(true);
   });
@@ -359,7 +364,7 @@ describe("Adaptation CAM P1", () => {
     p.layers[0].text += "\n";
     expect(operationFingerprint(p, op)).not.toBe(second);
     const third = operationFingerprint(p, op);
-    p.tools[2].angle = 45;
+    p.tools.find((candidate) => candidate.id === op.toolId)!.angle = 45;
     expect(operationFingerprint(p, op)).not.toBe(third);
   });
   it("position simulée aux bornes et durée limitée au modèle logiciel", () => {
@@ -396,11 +401,36 @@ describe("Projets et outils portables", () => {
   });
   it("bibliothèque indicative et validation des outils", () => {
     const tools = seedTools();
-    expect(tools.filter((t) => t.kind === "vbit").map((t) => t.angle)).toEqual([
+    expect(tools.filter((t) => t.example && t.kind === "vbit").map((t) => t.angle)).toEqual([
       15, 20, 30, 60, 90,
     ]);
-    expect(tools.every((t) => t.example)).toBe(true);
+    expect(tools.filter((t) => !t.example).map((t) => t.id)).toEqual([
+      CNCFRAISES_T01_ID, CNCFRAISES_T02_ID,
+    ]);
     tools.forEach((t) => expect(validateTool(t)).toEqual(t));
     expect(() => validateTool({ ...tools[0], tipDiameter: -1 })).toThrow();
+  });
+  it("intègre les deux outils CncFraises sans écraser les outils personnalisés", () => {
+    const custom = { ...seedTools()[2], id: "custom-preserved", name: "Mon outil", angle: 42 };
+    const merged = mergeCncFraisesTools([custom]);
+    expect(merged[0]).toEqual(custom);
+    expect(merged.map((tool) => tool.id)).toEqual([
+      "custom-preserved", CNCFRAISES_T01_ID, CNCFRAISES_T02_ID,
+    ]);
+    expect(mergeCncFraisesTools(merged)).toEqual(merged);
+  });
+  it("sélectionne T01 et ses préréglages pour la première isolation", () => {
+    const p = project(), operation = createOperation(p.layers[0], p.tools, "isolation");
+    const t01 = cncFraisesTools().find((tool) => tool.id === CNCFRAISES_T01_ID)!;
+    expect(operation.toolId).toBe(CNCFRAISES_T01_ID);
+    expect(operation.params).toMatchObject({ depth: 0.06, passes: 1, feedXY: 100, feedZ: 30 });
+    const effective = t01.tipDiameter + 2 * operation.params.depth * Math.tan(t01.angle * Math.PI / 360);
+    expect(effective).toBeCloseTo(0.1321539, 7);
+    expect(t01).toMatchObject({ autoLevelSpacing: 5, directCopperProbe: true, flutes: 1, shankDiameter: 3.175, fluteLength: 6, overallLength: 38 });
+  });
+  it("conserve T02 comme fraise FishTail et jamais comme foret PCB", () => {
+    const t02 = cncFraisesTools().find((tool) => tool.id === CNCFRAISES_T02_ID)!;
+    expect(t02).toMatchObject({ kind: "endmill", toolType: "Fraise FishTail", diameter: 1, flutes: 2, centerCutting: true });
+    expect(t02.kind).not.toBe("drill");
   });
 });

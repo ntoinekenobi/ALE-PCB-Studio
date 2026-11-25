@@ -1012,6 +1012,14 @@ pre {
   max-height: 280px;
   overflow: auto;
 }
+.tool-group > h3 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 0;
+  background: #13232c;
+  color: #79dfca;
+}
 .tool-row {
   display: flex;
   align-items: center;

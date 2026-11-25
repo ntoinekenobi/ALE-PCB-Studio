@@ -184,8 +184,8 @@ function profileTool(profile: ToolProfile, number = 1): Tool {
       tipAngle: profile.kind === "vbit" ? profile.angle : undefined,
       tipDiameter: profile.kind === "vbit" ? profile.tipDiameter : undefined,
       pointAngle: profile.kind === "drill" ? profile.angle : undefined,
-      fluteLength: 5,
-      flutes: profile.kind === "drill" ? 2 : 2,
+      fluteLength: profile.fluteLength ?? 5,
+      flutes: profile.flutes ?? 2,
     },
     feeds: {
       spindleRpm: profile.spindle,

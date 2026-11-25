@@ -41,6 +41,9 @@ const unique = (a: { id: string }[]) => {
 };
 export function validateTool(value: unknown): ToolProfile {
   const t = obj(value);
+  const optionalText = (key: string) => t[key] === undefined ? undefined : str(t[key]);
+  const optionalNumber = (key: string, min: number, max: number) => t[key] === undefined ? undefined : num(t[key], min, max);
+  const optionalBoolean = (key: string) => t[key] === undefined ? undefined : bool(t[key]);
   const result: ToolProfile = {
     id: str(t.id),
     name: str(t.name),
@@ -52,7 +55,24 @@ export function validateTool(value: unknown): ToolProfile {
     feedZ: num(t.feedZ, 1, 100),
     spindle: num(t.spindle, 1, 12000),
     example: bool(t.example),
+    category: t.category === undefined ? (bool(t.example) ? "examples" : "my-tools") : one(t.category, ["examples", "my-tools"] as const),
+    reference: optionalText("reference"),
+    manufacturer: optionalText("manufacturer"),
+    toolType: optionalText("toolType"),
+    material: optionalText("material"),
+    flutes: optionalNumber("flutes", 1, 12),
+    shankDiameter: optionalNumber("shankDiameter", 0.01, 20),
+    fluteLength: optionalNumber("fluteLength", 0.01, 100),
+    overallLength: optionalNumber("overallLength", 0.01, 200),
+    centerCutting: optionalBoolean("centerCutting"),
+    directCopperProbe: optionalBoolean("directCopperProbe"),
+    experimental: optionalBoolean("experimental"),
+    presetDepth: optionalNumber("presetDepth", 0.01, 5),
+    presetPasses: optionalNumber("presetPasses", 1, 4),
+    autoLevelSpacing: optionalNumber("autoLevelSpacing", 0.5, 50),
   };
+  if (result.flutes !== undefined && !Number.isInteger(result.flutes)) fail("Nombre de dents entier requis");
+  if (result.presetPasses !== undefined && !Number.isInteger(result.presetPasses)) fail("Nombre de passes entier requis");
   if (
     result.kind === "vbit" &&
     (result.angle < 5 ||

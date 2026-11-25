@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   createOperation,
   DEFAULT_PARAMS,
+  mergeCncFraisesTools,
   newProject,
   operationFingerprint,
   projectPhysicalFingerprint,
@@ -159,9 +160,10 @@ export default function App() {
     let active = true;
     void storage
       .loadTools()
-      .then((tools) => {
+      .then(async (tools) => {
         if (!active) return;
         library.current = tools ?? seedTools();
+        if (tools === null) await storage.saveTools(library.current);
         if (revision.current === 0) {
           const next = {
             ...current.current,
@@ -500,7 +502,7 @@ export default function App() {
   async function openSaved(id: string) {
     if (!mayDiscard()) return;
     try {
-      const p = await storage.loadProject(id);
+      const stored = await storage.loadProject(id), p = { ...stored, tools: mergeCncFraisesTools(stored.tools) };
       setDialog(null);
       await parse(p, false, true, false);
     } catch (e) {
@@ -511,7 +513,7 @@ export default function App() {
     if (!mayDiscard()) return;
     try {
       if (file.size > 24_000_000) throw new Error("Projet supérieur à 24 Mo");
-      const p = decodeProject(await file.text());
+      const decoded = decodeProject(await file.text()), p = { ...decoded, tools: mergeCncFraisesTools(decoded.tools) };
       setDialog(null);
       await parse(p, false, false, false);
       notify(
@@ -1395,6 +1397,8 @@ export default function App() {
                                 feedXY: next.feedXY,
                                 feedZ: next.feedZ,
                                 spindle: next.spindle,
+                                ...(o.kind === "isolation" && next.presetDepth !== undefined ? { depth: next.presetDepth } : {}),
+                                ...(o.kind === "isolation" && next.presetPasses !== undefined ? { passes: next.presetPasses } : {}),
                               },
                             }
                           : o,
@@ -1417,7 +1421,7 @@ export default function App() {
                     ))}
                 </select>
               </label>
-              <p className="example-label">{t("example")}</p>
+              <p className="example-label">{tool?.experimental ? "Paramètres expérimentaux · modifiables avant calcul" : t("example")}</p>
               {op.kind === "isolation" && (
               <fieldset disabled={busy === "import"}>
                 <legend>Géométrie de l’outil</legend>

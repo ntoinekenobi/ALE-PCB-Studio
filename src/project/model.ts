@@ -40,6 +40,21 @@ export interface ToolProfile {
   feedZ: number;
   spindle: number;
   example: boolean;
+  category?: "examples" | "my-tools";
+  reference?: string;
+  manufacturer?: string;
+  toolType?: string;
+  material?: string;
+  flutes?: number;
+  shankDiameter?: number;
+  fluteLength?: number;
+  overallLength?: number;
+  centerCutting?: boolean;
+  directCopperProbe?: boolean;
+  experimental?: boolean;
+  presetDepth?: number;
+  presetPasses?: number;
+  autoLevelSpacing?: number;
 }
 export interface Machining {
   depth: number;
@@ -226,10 +241,72 @@ export function defaultTools(): ToolProfile[] {
     feedZ: 30,
     spindle: 10000,
     example: true,
+    category: "examples",
   })) as ToolProfile[];
+}
+export const CNCFRAISES_T01_ID = "cncfraises-pj1d30evomax";
+export const CNCFRAISES_T02_ID = "cncfraises-fc2d1004ftevo";
+export function cncFraisesTools(): ToolProfile[] {
+  return [
+    {
+      id: CNCFRAISES_T01_ID,
+      name: "T01 · CncFraises PJ1D30EVOMAX",
+      kind: "vbit",
+      angle: 30,
+      tipDiameter: 0.1,
+      diameter: 3.175,
+      feedXY: 100,
+      feedZ: 30,
+      spindle: 10000,
+      example: false,
+      category: "my-tools",
+      reference: "PJ1D30EVOMAX",
+      manufacturer: "CncFraises",
+      toolType: "Pointe javelot V-Cut",
+      material: "Carbure micrograin",
+      flutes: 1,
+      shankDiameter: 3.175,
+      fluteLength: 6,
+      overallLength: 38,
+      directCopperProbe: true,
+      experimental: true,
+      presetDepth: 0.06,
+      presetPasses: 1,
+      autoLevelSpacing: 5,
+    },
+    {
+      id: CNCFRAISES_T02_ID,
+      name: "T02 · CncFraises FC2D1004FTEVO",
+      kind: "endmill",
+      angle: 0,
+      tipDiameter: 0,
+      diameter: 1,
+      feedXY: 100,
+      feedZ: 30,
+      spindle: 10000,
+      example: false,
+      category: "my-tools",
+      reference: "FC2D1004FTEVO",
+      manufacturer: "CncFraises",
+      toolType: "Fraise FishTail",
+      material: "Carbure micrograin",
+      flutes: 2,
+      shankDiameter: 3.175,
+      fluteLength: 4,
+      overallLength: 38,
+      centerCutting: true,
+      directCopperProbe: false,
+      experimental: true,
+    },
+  ];
+}
+export function mergeCncFraisesTools(tools: ToolProfile[]): ToolProfile[] {
+  const ids = new Set(tools.map((tool) => tool.id));
+  return [...tools, ...cncFraisesTools().filter((tool) => !ids.has(tool.id))];
 }
 export function seedTools(): ToolProfile[] {
   return [
+    ...cncFraisesTools(),
     ...defaultTools(),
     {
       id: "endmill1",
@@ -242,6 +319,7 @@ export function seedTools(): ToolProfile[] {
       feedZ: 30,
       spindle: 10000,
       example: true,
+      category: "examples",
     },
     {
       id: "drill08",
@@ -254,6 +332,7 @@ export function seedTools(): ToolProfile[] {
       feedZ: 30,
       spindle: 10000,
       example: true,
+      category: "examples",
     },
     {
       id: "drill10",
@@ -266,6 +345,7 @@ export function seedTools(): ToolProfile[] {
       feedZ: 30,
       spindle: 10000,
       example: true,
+      category: "examples",
     },
     {
       id: "drill12",
@@ -278,6 +358,7 @@ export function seedTools(): ToolProfile[] {
       feedZ: 30,
       spindle: 10000,
       example: true,
+      category: "examples",
     },
     {
       id: "drill32",
@@ -290,6 +371,7 @@ export function seedTools(): ToolProfile[] {
       feedZ: 30,
       spindle: 10000,
       example: true,
+      category: "examples",
     },
   ];
 }
@@ -334,6 +416,7 @@ export function createOperation(
   const wantedKind =
     kind === "isolation" ? "vbit" : kind === "drill" ? "drill" : "endmill";
   const tool =
+    (kind === "isolation" ? tools.find((t) => t.id === CNCFRAISES_T01_ID) : undefined) ??
     (kind === "isolation" ? tools.find((t) => t.id === "v30") : undefined) ??
     (kind === "drill" && targetDiameter !== undefined
       ? tools.find(
@@ -365,6 +448,12 @@ export function createOperation(
       targetDiameter: targetDiameter ?? tool?.diameter ?? 0.8,
       ...(tool
         ? { feedXY: tool.feedXY, feedZ: tool.feedZ, spindle: tool.spindle }
+        : {}),
+      ...(kind === "isolation" && tool?.presetDepth !== undefined
+        ? { depth: tool.presetDepth }
+        : {}),
+      ...(kind === "isolation" && tool?.presetPasses !== undefined
+        ? { passes: tool.presetPasses }
         : {}),
     },
   };

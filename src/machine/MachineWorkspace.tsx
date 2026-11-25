@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { analyzeGcodeProgram, type GcodeReport } from "../gcode/analyzer";
+import { addSpindleStabilization, createDryRunProgram } from "../gcode/dry-run";
 import {
   cloneAleProfile,
   cloneGenericProfile,
@@ -65,8 +66,11 @@ const emptySnapshot: GrblSnapshot = {
   commandInFlight: false,
   diagnosticCompleted: false,
   completed: 0,
+  sent: 0,
+  executedConfirmed: 0,
   total: 0,
   progress: 0,
+  awaitingIdle: false,
   requiresReload: false,
   log: [],
 };
@@ -147,6 +151,13 @@ export function MachineWorkspace({
     [realSafetyConfirmed, setRealSafetyConfirmed] = useState(false),
     [spindleStopped, setSpindleStopped] = useState(false),
     [directCopperConfirmed, setDirectCopperConfirmed] = useState(false),
+    [executionVariant, setExecutionVariant] = useState<"original" | "compensated">("original"),
+    [dryRunOffset, setDryRunOffset] = useState(2),
+    [pinsRemoved, setPinsRemoved] = useState(false),
+    [physicalStopReady, setPhysicalStopReady] = useState(false),
+    [spindleRotationAuthorized, setSpindleRotationAuthorized] = useState(false),
+    [spindleRpm, setSpindleRpm] = useState(10000),
+    [spindleStabilization, setSpindleStabilization] = useState(2),
     [repeatCount, setRepeatCount] = useState(3),
     [probeMeasurements, setProbeMeasurements] = useState<number[]>([]),
     [probeSettings, setProbeSettings] = useState<ProbeSettings>({
@@ -163,10 +174,14 @@ export function MachineWorkspace({
   const transportRef = useRef<GrblTransport | null>(null),
     sessionRef = useRef<GrblSession | null>(null);
   const program = programs[selected];
+  const compensatedRecord = useMemo(() => autoLevel.compensatedPrograms.find((item) =>
+    item.name === program?.name && item.toolId === (program?.toolId ?? "unknown") && item.mapId === autoLevel.map?.id),
+    [autoLevel.compensatedPrograms, autoLevel.map?.id, program]);
+  const executionText = executionVariant === "compensated" ? compensatedRecord?.compensatedGcode : program?.text;
   const report = useMemo(
     () =>
-      program
-        ? analyzeGcodeProgram(program.text, {
+      executionText
+        ? analyzeGcodeProgram(executionText, {
             policy: "external",
             machine: profile,
             stock: manufacturing,
@@ -175,7 +190,7 @@ export function MachineWorkspace({
             arcTolerance: 0.02,
           })
         : null,
-    [program, profile, manufacturing, toolDiameter],
+    [executionText, profile, manufacturing, toolDiameter],
   );
 
   useEffect(() => {
@@ -204,6 +219,8 @@ export function MachineWorkspace({
     };
   }, [profile.id, profile.rxBuffer, machineMode, baudRate]);
 
+  useEffect(() => { sessionRef.current?.updateProfile(profile) }, [profile]);
+
   useEffect(() => {
     if (!playing || !report?.states.length) return;
     const timer = window.setInterval(() => {
@@ -224,6 +241,7 @@ export function MachineWorkspace({
     setStateIndex(0);
     setPlaying(false);
     setToolDiameter(program?.toolDiameter ?? 1);
+    setExecutionVariant("original");
   }, [selected, program?.name]);
 
   const changeProfile = (key: keyof MachineProfile, value: string | number | boolean | null) =>
@@ -315,14 +333,50 @@ export function MachineWorkspace({
     invalidatePhysicalMap("Origine Z redéfinie par un palpage simple");
     setMessage(`${values.length} mesure(s) de palpage terminée(s). Retirer les pinces avant toute utilisation de la broche.`);
   });
+  const authorization = (dryRun: boolean) => ({
+    analysisPassed: !!report && report.errors.length === 0,
+    isolationOnly: program?.kind === "isolation",
+    referencesConfirmed: snapshot.positionConfirmed && snapshot.realMotionArmed,
+    pinsRemovedConfirmed: pinsRemoved,
+    physicalStopReady,
+    dryRun,
+    spindleRotationAuthorized: dryRun ? false : spindleRotationAuthorized,
+  });
+  const startRealProgram = (dryRun: boolean) => run(async () => {
+    if (!program || !executionText || !report) throw new Error("Programme absent");
+    if (program.kind !== "isolation") throw new Error("P6 autorise ici uniquement la gravure d’isolation");
+    if (!manufacturing.stockConfigured) throw new Error("Déclarer la plaque brute et ses fixations avant l’exécution réelle");
+    if (executionVariant !== "compensated" || !compensatedRecord || !autoLevel.map || autoLevel.map.invalidatedReason)
+      throw new Error("Sélectionner un G-Code compensé lié à la carte Auto-Level valide");
+    if (report.errors.length) throw new Error(`Analyse bloquante : ${report.errors[0].message}`);
+    if (!pinsRemoved) throw new Error("Confirmer le retrait des pinces crocodiles");
+    if (!physicalStopReady) throw new Error("Confirmer l’accès à la coupure physique");
+    let text = executionText;
+    if (dryRun) {
+      text = createDryRunProgram(executionText, dryRunOffset, {
+        policy: "external", machine: profile, stock: manufacturing, toolDiameter, safeZ: .5, arcTolerance: .02,
+      }).gcode;
+    } else {
+      if (!spindleRotationAuthorized) throw new Error("Autorisation explicite de rotation de broche requise");
+      text = addSpindleStabilization(executionText, spindleStabilization);
+      const prepared = analyzeGcodeProgram(text, { policy: "external", machine: profile, stock: manufacturing, toolDiameter, safeZ: .5, arcTolerance: .02 });
+      if (prepared.errors.length) throw new Error(`Programme avec stabilisation refusé : ${prepared.errors[0].message}`);
+    }
+    const label = dryRun ? `parcours à vide, broche arrêtée, Z +${dryRunOffset} mm` : "gravure réelle avec rotation de broche";
+    if (!window.confirm(`Confirmer le lancement : ${label}.\nLa coupure physique doit rester accessible.`)) return;
+    if (dryRun) await sessionRef.current!.stopSpindle();
+    sessionRef.current!.load(text, authorization(dryRun));
+    await sessionRef.current!.start();
+    setMessage(dryRun ? "Parcours à vide lancé : M3/M4 neutralisés, Z relevé." : "Gravure réelle lancée. Surveillez la machine et la coupure physique.");
+  });
 
   return (
     <section className="machine-workspace">
       <header className="machine-header">
         <div>
-          <span className={realMode ? "real-machine-badge" : "virtual-machine-badge"}>{realMode ? "MACHINE RÉELLE · P5 AUTO-LEVEL" : "MACHINE VIRTUELLE"}</span>
+          <span className={realMode ? "real-machine-badge" : "virtual-machine-badge"}>{realMode ? "MACHINE RÉELLE · P6 ISOLATION + AUTO-LEVEL" : "MACHINE VIRTUELLE"}</span>
           <h2>{realMode ? "Atelier CNC 3018 · pilotage et cartographie" : "Simulation, qualification G-Code et Auto-Level"}</h2>
-          <p>{realMode ? "Cartographie physique autorisée après confirmations. L’exécution réelle d’un programme d’usinage reste interdite." : "Simulation complète sans port série ni mouvement physique."}</p>
+          <p>{realMode ? "Gravure d’isolation P6, parcours à vide et Auto-Level directement accessibles avec protections actives." : "Simulation complète sans port série ni mouvement physique."}</p>
         </div>
         <button onClick={onClose}>Retour à l’atelier</button>
       </header>
@@ -338,6 +392,8 @@ export function MachineWorkspace({
             {programs.map((item, index) => <option value={index} key={`${item.name}-${index}`}>{item.name}</option>)}
           </select>
           {!programs.length && <p className="muted">Importez un fichier externe ou calculez une opération dans l’atelier.</p>}
+          {program && <label>Version à simuler et exécuter<select aria-label="Version du G-Code" value={executionVariant} onChange={(event)=>setExecutionVariant(event.target.value as typeof executionVariant)}><option value="original">Original</option><option value="compensated" disabled={!compensatedRecord}>Compensé Auto-Level{compensatedRecord?"":" · indisponible"}</option></select></label>}
+          {executionVariant==="compensated"&&<p className={compensatedRecord?"safe":"warning"}>{compensatedRecord?"Carte et programme compensé associés":"Générez d’abord le G-Code compensé dans Auto-Level"}</p>}
           <label>Diamètre simulé de l’outil
             <span className="input-wrap"><input aria-label="Diamètre simulé de l’outil" type="number" min="0.01" max="10" step="0.01" value={toolDiameter} onChange={(event) => setToolDiameter(event.target.valueAsNumber)} /><span>mm</span></span>
           </label>
@@ -373,7 +429,7 @@ export function MachineWorkspace({
             <span>Broche <b>{active ? `${active.spindle} · S${active.spindleSpeed}` : "—"}</b></span>
           </div>
           <div className="gcode-lines" role="log" aria-label="Lignes du G-Code">
-            {program?.text.split(/\r?\n/).map((line,index)=><div className={active?.line===index+1?"active":""} key={index}><span>{index+1}</span><code>{line || " "}</code></div>)}
+            {executionText?.split(/\r?\n/).map((line,index)=><div className={active?.line===index+1?"active":""} key={index}><span>{index+1}</span><code>{line || " "}</code></div>)}
           </div>
           <p className="simulation-assumptions">Vue 2D : arcs segmentés à 0,02 mm de flèche cible ; matière retirée représentée par le diamètre nominal, sans faux-rond ni flexion. Temps : longueur/avance, rapides limités par le profil, sans modèle d’accélération. La vue 3D est différée car une représentation volumique non qualifiée serait trompeuse.</p>
         </div>
@@ -382,17 +438,17 @@ export function MachineWorkspace({
           <div className="controller-title"><h3>Contrôleur GRBL</h3><span className={`controller-state ${snapshot.state.toLowerCase()}`}>{snapshot.state}</span></div>
           <label>Mode machine<select aria-label="Mode machine" value={machineMode} disabled={snapshot.connected} onChange={(event)=>setMachineMode(event.target.value as "virtual"|"real")}><option value="virtual">Machine virtuelle</option><option value="real">Machine réelle · Web Serial</option></select></label>
           {realMode && <label>Débit série<input aria-label="Débit série USB" type="number" min="1200" max="2000000" value={baudRate} disabled={snapshot.connected} onChange={(event)=>setBaudRate(event.target.valueAsNumber)} /></label>}
-          <p className={realMode ? "real-only" : "virtual-only"}>{realMode ? (webSerialAvailable() ? "WEB SERIAL DISPONIBLE · AUCUNE COMMANDE AUTOMATIQUE" : "WEB SERIAL INDISPONIBLE DANS CE NAVIGATEUR") : "TRANSPORT VIRTUEL · AUCUN MATÉRIEL"}</p>
+          <p className={realMode ? "real-only" : "virtual-only"}>{realMode ? (webSerialAvailable() ? "WEB SERIAL DISPONIBLE · EXÉCUTION P6 SOUS CONFIRMATIONS" : "WEB SERIAL INDISPONIBLE DANS CE NAVIGATEUR") : "TRANSPORT VIRTUEL · AUCUN MATÉRIEL"}</p>
           <div className="controller-actions">
             <button onClick={() => void run(() => sessionRef.current!.connect())} disabled={snapshot.connected || (realMode&&!webSerialAvailable())}>{realMode ? "Connecter USB" : "Connecter le simulateur"}</button>
             <button onClick={() => void run(() => sessionRef.current!.disconnect())} disabled={!snapshot.connected}>Déconnecter</button>
             {!realMode && <button onClick={() => void run(async()=>{if(!program||!report||report.errors.length)throw new Error("Programme absent ou bloqué");sessionRef.current!.load(program.text);await sessionRef.current!.start()})} disabled={!snapshot.connected || !report || !!report.errors.length}>Exécuter virtuellement</button>}
-            <button onClick={() => void run(() => sessionRef.current!.pause())} disabled={!snapshot.connected}>Pause logicielle !</button>
-            {!realMode && <button onClick={() => void run(() => sessionRef.current!.resume())}>Reprise ~</button>}
+            <button onClick={() => void run(() => sessionRef.current!.pause())} disabled={snapshot.state!=="Run"}>Pause logicielle !</button>
+            <button onClick={() => void run(() => sessionRef.current!.resume())} disabled={snapshot.state!=="Hold"||snapshot.requiresReload}>Reprise ~</button>
             <button onClick={() => void run(() => sessionRef.current!.interrupt())} disabled={!snapshot.connected}>Interrompre logiciellement</button>
             <button onClick={() => {if(window.confirm("Envoyer le reset logiciel Ctrl-X ? Les références seront invalidées."))void run(()=>sessionRef.current!.reset())}} disabled={!snapshot.connected}>Reset logiciel…</button>
           </div>
-          {!realMode && <div className="controller-progress"><span>{snapshot.completed}/{snapshot.total} lignes</span><progress max={1} value={snapshot.progress} /><span>Buffer {snapshot.bufferIndicative ? "virtuel " : ""}{snapshot.bufferUsed}/{snapshot.bufferSize} octets</span></div>}
+          <div className="controller-progress"><span>Envoyées {snapshot.sent}/{snapshot.total} · acceptées {snapshot.completed}/{snapshot.total}</span><progress max={1} value={snapshot.progress} /><span>{snapshot.awaitingIdle?"Toutes acceptées · exécution physique en attente de Idle":snapshot.executedConfirmed===snapshot.total&&snapshot.total?"Exécution complète confirmée à Idle":`Buffer ${snapshot.bufferIndicative ? "indicatif " : ""}${snapshot.bufferUsed}/${snapshot.bufferSize} octets`}</span></div>
           {realMode && <section className="diagnostic-panel"><h3>Diagnostic initial</h3><label><input type="checkbox" checked={diagnosticConfirmed} onChange={(event)=>setDiagnosticConfirmed(event.target.checked)} /> J’autorise uniquement $I, $$, $G, $#, $N et ?</label><button disabled={!snapshot.connected||!diagnosticConfirmed||snapshot.commandInFlight} onClick={()=>void runDiagnostic()}>Lire le diagnostic</button>{diagnostic&&<>
             <p>Firmware : <b>{diagnostic.firmware??"non identifié"}</b></p>
             <p>Pas/mm : X {diagnostic.derived.stepsPerMm.x??"?"} · Y {diagnostic.derived.stepsPerMm.y??"?"} · Z {diagnostic.derived.stepsPerMm.z??"?"}</p>
@@ -406,6 +462,20 @@ export function MachineWorkspace({
           <div className="coordinate-grid"><span>MPos X {snapshot.mpos.x.toFixed(3)}</span><span>Y {snapshot.mpos.y.toFixed(3)}</span><span>Z {snapshot.mpos.z.toFixed(3)}</span><span>WPos X {snapshot.wpos.x.toFixed(3)}</span><span>Y {snapshot.wpos.y.toFixed(3)}</span><span>Z {snapshot.wpos.z.toFixed(3)}</span></div>
           <p className={snapshot.positionConfirmed?"position-confirmed":"position-uncertain"}>{snapshot.positionConfirmed?"Espace et références confirmés pour cette session":"Position non fiable — aucun homing, références invalides après connexion ou reset"}</p>
           {realMode && <div className="arming-panel"><label><input type="checkbox" checked={realSafetyConfirmed} onChange={(event)=>setRealSafetyConfirmed(event.target.checked)} /> Broche arrêtée, zone libre, main sur la coupure physique</label>{snapshot.realMotionArmed?<button onClick={()=>sessionRef.current!.disarmRealMotion()}>Désarmer les mouvements</button>:<button disabled={!snapshot.connected||!diagnostic||!realSafetyConfirmed||snapshot.commandInFlight} onClick={()=>void run(async()=>sessionRef.current!.armRealMotion(realSafetyConfirmed))}>Armer les mouvements réels</button>}<strong>{snapshot.realMotionArmed?"MOUVEMENTS RÉELS ARMÉS":"MOUVEMENTS RÉELS BLOQUÉS"}</strong></div>}
+          {realMode&&<section className="p6-run-panel" aria-label="Exécution réelle P6">
+            <h3>Gravure d’isolation · P6</h3>
+            <p>Programme compensé et carte valide obligatoires. Perçage et découpe restent bloqués dans ce panneau.</p>
+            <label><input type="checkbox" checked={pinsRemoved} onChange={event=>setPinsRemoved(event.target.checked)}/> Toutes les pinces crocodiles sont retirées</label>
+            <label><input type="checkbox" checked={physicalStopReady} onChange={event=>setPhysicalStopReady(event.target.checked)}/> Coupure physique immédiatement accessible</label>
+            <label><input type="checkbox" checked={spindleRotationAuthorized} onChange={event=>setSpindleRotationAuthorized(event.target.checked)}/> J’autorise explicitement la rotation de la broche</label>
+            <label>Consigne broche S<input aria-label="Consigne broche P6" type="number" min="1" max="100000" value={spindleRpm} onChange={event=>setSpindleRpm(event.target.valueAsNumber)}/></label>
+            <label>Stabilisation avant usinage<input aria-label="Stabilisation broche P6" type="number" min="0" max="30" step=".5" value={spindleStabilization} onChange={event=>setSpindleStabilization(event.target.valueAsNumber)}/><span>s</span></label>
+            <div className="spindle-actions"><button disabled={!snapshot.realMotionArmed||!pinsRemoved||!physicalStopReady||snapshot.state!=="Idle"} onClick={()=>void run(()=>sessionRef.current!.startSpindle(spindleRpm,pinsRemoved,physicalStopReady))}>Démarrer la broche M3</button><button disabled={!snapshot.connected||snapshot.state!=="Idle"} onClick={()=>void run(()=>sessionRef.current!.stopSpindle())}>Arrêter la broche M5</button></div>
+            <label>Dégagement parcours à vide<input aria-label="Dégagement parcours à vide" type="number" min=".5" max="20" step=".5" value={dryRunOffset} onChange={event=>setDryRunOffset(event.target.valueAsNumber)}/></label>
+            <button disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||!compensatedRecord||program?.kind!=="isolation"||!pinsRemoved||!physicalStopReady} onClick={()=>void startRealProgram(true)}>Lancer le parcours à vide</button>
+            <button className="danger-action" disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||!compensatedRecord||program?.kind!=="isolation"||!pinsRemoved||!physicalStopReady||!spindleRotationAuthorized} onClick={()=>void startRealProgram(false)}>Lancer la gravure réelle</button>
+            <p className="emergency-warning">La pause conserve généralement la broche en rotation. Une interruption logicielle n’est pas un arrêt d’urgence.</p>
+          </section>}
           <div className="jog-panel">
             <h3>{realMode ? "Déplacements manuels réels" : "Déplacements simulés"}</h3>
             <label>Pas

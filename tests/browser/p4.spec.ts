@@ -49,7 +49,7 @@ test("P4 interface réelle reste bloquée jusqu’au diagnostic et à l’armeme
   await page.setViewportSize({ width: 1900, height: 1300 });
   await openMachine(page);
   await page.getByLabel("Mode machine").selectOption("real");
-  await expect(page.getByText("MACHINE RÉELLE · P5 AUTO-LEVEL", { exact: true })).toBeVisible();
+  await expect(page.getByText("MACHINE RÉELLE · P6 ISOLATION + AUTO-LEVEL", { exact: true })).toBeVisible();
   await expect(page.getByText("MOUVEMENTS RÉELS BLOQUÉS", { exact: true })).toBeVisible();
   await expect(page.locator(".jog-panel").getByRole("button", { name: "+1", exact: true }).first()).toBeDisabled();
   await page.getByRole("button", { name: "Connecter USB", exact: true }).click();
@@ -94,5 +94,5 @@ test("P4 détecte proprement l’absence de Web Serial", async ({ page }) => {
   await page.getByLabel("Mode machine").selectOption("real");
   await expect(page.getByText("WEB SERIAL INDISPONIBLE DANS CE NAVIGATEUR", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Connecter USB", exact: true })).toBeDisabled();
-  await expect(page.getByText(/L’exécution réelle d’un programme d’usinage reste interdite/)).toBeVisible();
+  await expect(page.getByText(/Gravure d’isolation P6, parcours à vide et Auto-Level/)).toBeVisible();
 });

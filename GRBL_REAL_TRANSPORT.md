@@ -18,7 +18,7 @@ Les valeurs `$130`–`$132` sont étiquetées **courses configurées, non vérif
 
 Le mode réel impose successivement : connexion, diagnostic complet, firmware GRBL 1.1 identifié, confirmation de zone libre, puis armement. Les jogs utilisent `$J=G91 G21 … F…`, sont unitaires, limités à 10 mm et sérialisés. Une commande suivante incompatible reste bloquée jusqu’à confirmation `Idle`. Le maintien de bouton et les raccourcis clavier sont absents.
 
-Les origines temporaires emploient `G92`, qui n’écrit pas l’EEPROM. L’annulation de jog émet `0x85`. Le retour automatique XY0 est désactivé en P4. Aucune exécution réelle de programme G-Code ni commande de broche n’est exposée.
+Les origines temporaires emploient `G92`, qui n’écrit pas l’EEPROM. L’annulation de jog émet `0x85`. Le retour automatique XY0 reste désactivé. Depuis P6, l’isolation compensée peut être streamée avec fenêtre RX, M3/M5 et parcours à vide sous confirmations ; perçage, découpe, homing et EEPROM restent bloqués.
 
 ## Limites de la preuve
 

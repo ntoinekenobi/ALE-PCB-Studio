@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import { addSpindleStabilization, createDryRunProgram } from "../../src/gcode/dry-run";
+import { GrblSession, type RealProgramAuthorization } from "../../src/grbl/session";
+import type { GrblRealtimeCommand, GrblTransport, GrblTransportEvent } from "../../src/grbl/transport";
+import { cloneGenericProfile } from "../../src/machine/profile";
+
+const engraving = [
+  "G17 G21 G90 G94",
+  "M3 S8000",
+  "G0 Z2",
+  "G0 X1 Y1",
+  "G1 Z-0.06 F30",
+  "G1 X5 Y1 F100",
+  "G0 Z2",
+  "M5",
+  "M30",
+].join("\n");
+
+class RealMockTransport implements GrblTransport {
+  readonly kind = "web-serial" as const;
+  connected = false;
+  writes: string[] = [];
+  realtime: GrblRealtimeCommand[] = [];
+  private listeners = new Set<(event: GrblTransportEvent) => void>();
+  subscribe(listener: (event: GrblTransportEvent) => void) { this.listeners.add(listener); return () => this.listeners.delete(listener) }
+  private emit(data: string) { for (const listener of this.listeners) listener({ type: "data", data }) }
+  async connect() { this.connected = true; this.emit("Grbl 1.1h ['$' for help]\r\n<Idle|MPos:0,0,0|WPos:0,0,0|Bf:15,128>\r\n") }
+  async disconnect(reason = "test") { this.connected = false; for (const listener of this.listeners) listener({ type: "disconnected", reason }) }
+  async writeRealtime(command: GrblRealtimeCommand) {
+    this.realtime.push(command);
+    if (command === "?") this.emit("<Idle|MPos:0,0,0|WPos:0,0,0|Bf:15,128>\r\n");
+    if (command === "!") this.emit("<Hold:0|MPos:0,0,0|WPos:0,0,0>\r\n");
+    if (command === "~") this.emit("<Run|MPos:0,0,0|WPos:0,0,0>\r\n");
+  }
+  async writeLine(line: string) {
+    this.writes.push(line);
+    if (line === "$I") this.emit("[VER:1.1h.20260101:P6-MOCK]\r\nok\r\n");
+    else if (line === "$$") this.emit("$30=10000\r\n$110=1000\r\n$111=1000\r\n$112=200\r\nok\r\n");
+    else if (line === "$G") this.emit("[GC:G0 G54 G17 G21 G90 G94 M5]\r\nok\r\n");
+    else if (line === "$#") this.emit("[G54:0,0,0]\r\nok\r\n");
+    else if (line === "$N") this.emit("$N0=\r\n$N1=\r\nok\r\n");
+    else queueMicrotask(() => this.emit("ok\r\n<Idle|MPos:0,0,0|WPos:0,0,0|Bf:15,128>\r\n"));
+  }
+  inject(line: string) { this.emit(`${line}\r\n`) }
+}
+
+const authorization: RealProgramAuthorization = {
+  analysisPassed: true,
+  isolationOnly: true,
+  referencesConfirmed: true,
+  pinsRemovedConfirmed: true,
+  physicalStopReady: true,
+  dryRun: false,
+  spindleRotationAuthorized: true,
+};
+
+async function armedSession() {
+  const transport = new RealMockTransport(), session = new GrblSession(transport, cloneGenericProfile());
+  await session.connect();
+  await session.runReadOnlyDiagnostic();
+  session.armRealMotion(true);
+  return { transport, session };
+}
+
+describe("P6 parcours à vide", () => {
+  it("neutralise la broche, relève Z et conserve XY", () => {
+    const result = createDryRunProgram(engraving, 2, { policy: "external", safeZ: .5 });
+    expect(result.gcode).not.toMatch(/\bM0?[34]\b/i);
+    expect(result.gcode).toContain("G1 Z1.9400 F30");
+    expect(result.gcode).toContain("G1 X5 Y1 F100");
+    expect(result.report.minZ).toBeCloseTo(1.94, 6);
+  });
+
+  it("refuse tout Z relatif et un dégagement insuffisant", () => {
+    expect(() => createDryRunProgram("G21 G91\nG1 Z-1 F10\nM30", 2)).toThrow(/Z relatif/);
+    expect(() => createDryRunProgram(engraving, .1)).toThrow(/0,5/);
+  });
+
+  it("ajoute une temporisation bornée après la commande de broche", () => {
+    const prepared = addSpindleStabilization(engraving, 2);
+    expect(prepared).toMatch(/M3 S8000\n\(ALE P6 STABILISATION BROCHE 2\.0 S\)\nG4 P2\.000/);
+    expect(() => addSpindleStabilization(engraving, 31)).toThrow(/0 et 30/);
+  });
+});
+
+describe("P6 streaming GRBL réel", () => {
+  it("exige les confirmations puis confirme l’exécution uniquement à Idle", async () => {
+    const { session } = await armedSession();
+    expect(() => session.load(engraving)).toThrow(/confirmations P6/);
+    expect(() => session.load("G10 L20 P1 X0", authorization)).toThrow(/Commande interdite/);
+    await expect(session.start()).rejects.toThrow(/non autorisé/);
+    expect(() => session.load("M3 S1000\nM30", { ...authorization, dryRun: true, spindleRotationAuthorized: false })).toThrow(/Parcours à vide/);
+    session.load(engraving, authorization);
+    await session.start();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const snapshot = session.snapshot();
+    expect(snapshot.sent).toBe(snapshot.total);
+    expect(snapshot.completed).toBe(snapshot.total);
+    expect(snapshot.executedConfirmed).toBe(snapshot.total);
+    expect(snapshot.state).toBe("Idle");
+    session.dispose();
+  });
+
+  it("commande M3/M5 sous confirmations et désarme sur erreur", async () => {
+    const { transport, session } = await armedSession();
+    await expect(session.startSpindle(8000, false, true)).rejects.toThrow(/pinces/);
+    await session.startSpindle(8000, true, true);
+    await session.stopSpindle();
+    expect(transport.writes).toContain("M3 S8000");
+    expect(transport.writes).toContain("M5");
+    transport.inject("error:20");
+    expect(session.snapshot().state).toBe("Error");
+    expect(session.snapshot().realMotionArmed).toBe(false);
+    expect(session.snapshot().requiresReload).toBe(true);
+    await expect(session.resume()).rejects.toThrow(/Reprise automatique interdite/);
+    session.dispose();
+  });
+});

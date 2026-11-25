@@ -840,7 +840,7 @@ export default function App() {
         </div>
         <div className="mode-pill">
           <i />
-          {machineOpen ? "Local · P5 Auto-Level" : t("simulation")}
+          {machineOpen ? "Local · P6 gravure" : t("simulation")}
         </div>
       </header>
       <nav className="command-bar" aria-label="Actions du projet">
@@ -902,12 +902,13 @@ export default function App() {
         }}
       />
       <div className="hardware-banner">
-        <span className="p1-tag">P5</span>
+        <span className="p1-tag">P6</span>
+        <span className="validated-phase" title="Jalon Auto-Level validé par l’utilisateur">P5</span>
         <span className="validated-phase" title="Jalon matériel validé par l’utilisateur">P4</span>
         <span className="validated-phase" title="Jalon logiciel validé">P3</span>
         <span className="validated-phase" title="Jalon fabrication simulée validé">P2</span>
         <strong>{t("hardwareWarning")}</strong>
-        <span>Cartographie P5 autorisée · aucun programme d’usinage réel · aucune broche pendant le palpage</span>
+        <span>Isolation P6 autorisée sous confirmations · broche interdite pendant le palpage · perçage et découpe réels bloqués</span>
       </div>
       {machineOpen && (
         <MachineWorkspace

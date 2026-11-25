@@ -20,6 +20,15 @@ export interface RealProbeRequest {
   directCopperExperimentalConfirmed: boolean;
 }
 export interface HeightMapMeasurement { x: number; y: number; machineZ: number; surfaceWorkZ: number }
+export interface RealProgramAuthorization {
+  analysisPassed: boolean;
+  isolationOnly: boolean;
+  referencesConfirmed: boolean;
+  pinsRemovedConfirmed: boolean;
+  physicalStopReady: boolean;
+  dryRun: boolean;
+  spindleRotationAuthorized: boolean;
+}
 export interface GrblSnapshot {
   state: SessionState; connected: boolean; transportKind: GrblTransport["kind"];
   firmware: string | null; firmwareCompatible: boolean;
@@ -28,7 +37,8 @@ export interface GrblSnapshot {
   bufferUsed: number; bufferSize: number; bufferIndicative: boolean;
   positionConfirmed: boolean; realMotionArmed: boolean; commandInFlight: boolean;
   diagnosticCompleted: boolean;
-  completed: number; total: number; progress: number; requiresReload: boolean; log: GrblLogEntry[];
+  completed: number; sent: number; executedConfirmed: number; total: number; progress: number;
+  awaitingIdle: boolean; requiresReload: boolean; log: GrblLogEntry[];
 }
 
 const executableLines = (text: string) => text.split(/\r?\n/)
@@ -62,8 +72,14 @@ export class GrblSession {
   private diagnosticCompleted = false;
   private mappingCancelRequested = false;
   private waiter: ResponseWaiter | null = null;
+  private realProgramAuthorized = false;
+  private awaitingProgramIdle = false;
+  private executedConfirmed = 0;
+  private finalPollTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private transport: GrblTransport, private profile: MachineProfile) {}
+
+  updateProfile(profile: MachineProfile) { this.profile = profile; this.publish() }
 
   subscribe(listener: (snapshot: GrblSnapshot) => void) {
     this.listeners.add(listener); listener(this.snapshot()); return () => this.listeners.delete(listener);
@@ -78,8 +94,10 @@ export class GrblSession {
       bufferUsed: used, bufferSize, bufferIndicative: this.profile.rxBuffer === null,
       positionConfirmed: this.positionConfirmed, realMotionArmed: this.realMotionArmed,
       commandInFlight: this.commandInFlight, diagnosticCompleted: this.diagnosticCompleted,
-      completed: this.completed, total: this.total,
+      completed: this.completed, sent: this.total - this.queue.length,
+      executedConfirmed: this.executedConfirmed, total: this.total,
       progress: this.total ? this.completed / this.total : 0, requiresReload: this.requiresReload, log: [...this.log],
+      awaitingIdle: this.awaitingProgramIdle,
     };
   }
   private publish() { const snapshot = this.snapshot(); for (const listener of this.listeners) listener(snapshot) }
@@ -88,6 +106,24 @@ export class GrblSession {
   }
   private disarm(reason?: string) {
     this.realMotionArmed = false; this.positionConfirmed = false; if (reason) this.record("SYS", reason);
+  }
+  private clearFinalPoll() {
+    if (this.finalPollTimer) clearTimeout(this.finalPollTimer);
+    this.finalPollTimer = null;
+  }
+  private scheduleFinalPoll() {
+    if (!this.awaitingProgramIdle || this.finalPollTimer || !this.transport.connected) return;
+    this.finalPollTimer = setTimeout(async () => {
+      this.finalPollTimer = null;
+      if (!this.awaitingProgramIdle || !this.transport.connected) return;
+      try { await this.transport.writeRealtime("?") } catch { return }
+      this.scheduleFinalPoll();
+    }, 200);
+  }
+  private failProgram(reason: string) {
+    this.queue = []; this.pending = []; this.requiresReload = true;
+    this.awaitingProgramIdle = false; this.realProgramAuthorized = false; this.clearFinalPoll();
+    this.disarm(reason);
   }
 
   async connect() {
@@ -112,7 +148,7 @@ export class GrblSession {
   private receive(event: GrblTransportEvent) {
     if (event.type === "disconnected") {
       this.record("SYS", event.reason); this.state = "Disconnected"; this.queue = []; this.pending = [];
-      this.requiresReload = true; this.disarm("Aucune reprise automatique après perte de connexion");
+      this.failProgram("Aucune reprise automatique après perte de connexion");
       this.diagnosticCompleted = false;
       this.rejectWaiter(new Error(event.reason)); this.commandInFlight = false; this.publish(); return;
     }
@@ -130,6 +166,7 @@ export class GrblSession {
       if (this.completed || this.total) this.requiresReload = true;
       this.disarm("Reset/démarrage GRBL détecté — références invalidées");
       this.diagnosticCompleted = false;
+      this.awaitingProgramIdle = false; this.realProgramAuthorized = false; this.clearFinalPoll();
     } else if (/^\[VER:/i.test(line) && !this.firmware) this.firmware = line.slice(1, -1);
     else if (/^\[PRB:/i.test(line)) {
       const match = /^\[PRB:([+-]?[\d.]+),([+-]?[\d.]+),([+-]?[\d.]+):(\d)\]/i.exec(line);
@@ -137,12 +174,14 @@ export class GrblSession {
     } else if (line === "ok") {
       if (this.pending.length) { this.pending.shift(); this.completed++ }
       if (this.state === "Run") void this.pump();
-      if (!this.queue.length && !this.pending.length && this.state === "Run") this.state = "Idle";
+      if (!this.queue.length && !this.pending.length && this.state === "Run") {
+        this.awaitingProgramIdle = true;
+        this.scheduleFinalPoll();
+      }
     } else if (/^error:/i.test(line)) {
-      this.state = "Error"; this.queue = []; this.requiresReload = true;
+      this.state = "Error"; this.failProgram("Erreur GRBL — références invalidées, rechargement requis");
     } else if (/^ALARM:/i.test(line)) {
-      this.state = "Alarm"; this.queue = []; this.requiresReload = true;
-      this.disarm("Alarme GRBL — aucun déverrouillage automatique");
+      this.state = "Alarm"; this.failProgram("Alarme GRBL — aucun déverrouillage automatique");
     } else if (line.startsWith("<")) this.parseStatus(line);
     if (this.waiter) {
       const waiter = this.waiter; waiter.lines.push(line);
@@ -159,7 +198,14 @@ export class GrblSession {
     else if (machineState === "Alarm") this.state = "Alarm";
     else if (machineState === "Jog") this.state = "Jog";
     else if (machineState === "Run" && this.state !== "Interrupted" && this.state !== "Probe") this.state = "Run";
-    else if (machineState === "Idle" && !this.queue.length && !this.pending.length) this.state = "Idle";
+    else if (machineState === "Idle" && !this.queue.length && !this.pending.length &&
+             !["Alarm", "Error", "Interrupted"].includes(this.state)) {
+      this.state = "Idle";
+      if (this.awaitingProgramIdle) {
+        this.awaitingProgramIdle = false; this.executedConfirmed = this.total; this.realProgramAuthorized = false;
+        this.clearFinalPoll(); this.record("SYS", "Programme entièrement accepté puis état Idle confirmé par GRBL");
+      }
+    }
     const parse = (label: string) => {
       const values = new RegExp(`${label}:([+-]?[\\d.]+),([+-]?[\\d.]+),([+-]?[\\d.]+)`).exec(line);
       return values ? { x: Number(values[1]), y: Number(values[2]), z: Number(values[3]) } : null;
@@ -222,55 +268,96 @@ export class GrblSession {
     return report;
   }
 
-  load(text: string) {
-    if (this.transport.kind === "web-serial") throw new Error("Exécution réelle de programmes interdite pendant P4");
+  load(text: string, authorization?: RealProgramAuthorization) {
     if (this.state === "Run" || this.state === "Hold") throw new Error("Impossible de remplacer un programme en cours");
-    this.queue = executableLines(text); if (!this.queue.length) throw new Error("Programme G-Code vide");
-    this.pending = []; this.completed = 0; this.total = this.queue.length; this.requiresReload = false;
+    this.realProgramAuthorized = false;
+    if (this.transport.kind === "web-serial") {
+      if (!authorization || !authorization.analysisPassed || !authorization.isolationOnly ||
+          !authorization.referencesConfirmed || !authorization.pinsRemovedConfirmed || !authorization.physicalStopReady ||
+          (!authorization.dryRun && !authorization.spindleRotationAuthorized))
+        throw new Error("Exécution réelle interdite sans toutes les confirmations P6");
+      if (!this.transport.connected || !this.realMotionArmed || !this.positionConfirmed || !this.diagnosticCompleted)
+        throw new Error("Diagnostic, armement et références réelles confirmées requis");
+    }
+    const nextQueue = executableLines(text); if (!nextQueue.length) throw new Error("Programme G-Code vide");
+    if (this.transport.kind === "web-serial") {
+      const forbidden = nextQueue.find((line) => /^\s*\$|\bG(?:10|28|30)(?:\.0+)?\b/i.test(line));
+      if (forbidden) throw new Error(`Commande interdite dans un programme réel : ${forbidden}`);
+      if (authorization?.dryRun && nextQueue.some((line) => /\bM0?[34]\b/i.test(line)))
+        throw new Error("Parcours à vide refusé : commande de rotation de broche détectée");
+    }
+    this.queue = nextQueue;
+    this.realProgramAuthorized = this.transport.kind === "web-serial";
+    this.pending = []; this.completed = 0; this.executedConfirmed = 0; this.total = this.queue.length;
+    this.awaitingProgramIdle = false; this.clearFinalPoll(); this.requiresReload = false;
     this.record("SYS", `${this.total} ligne(s) chargée(s)`); this.publish();
   }
   async start() {
-    if (this.transport.kind === "web-serial") throw new Error("Exécution réelle de programmes interdite pendant P4");
-    if (!this.transport.connected) throw new Error("Contrôleur virtuel déconnecté");
+    if (!this.transport.connected) throw new Error("Contrôleur déconnecté");
+    if (this.transport.kind === "web-serial" && (!this.realProgramAuthorized || !this.realMotionArmed || !this.positionConfirmed))
+      throw new Error("Programme réel non autorisé ou références invalides");
     if (this.requiresReload) throw new Error("Rechargement explicite du programme requis");
     if (!this.queue.length && !this.pending.length) throw new Error("Aucun programme chargé");
     if (["Alarm", "Error", "Interrupted"].includes(this.state)) throw new Error(`Démarrage interdit dans l’état ${this.state}`);
     this.state = "Run"; await this.pump();
   }
   private async pump() {
-    if (this.state !== "Run" || this.transport.kind !== "virtual") return;
+    if (this.state !== "Run") return;
     let used = this.pending.reduce((sum, item) => sum + item.bytes, 0);
     while (this.queue.length) {
       const line = this.queue[0], bytes = new TextEncoder().encode(`${line}\n`).length, bufferSize = this.profile.rxBuffer ?? 128;
       if (bytes > bufferSize) throw new Error("Ligne supérieure au buffer GRBL déclaré");
       if (used + bytes > bufferSize) break;
       this.queue.shift(); this.pending.push({ line, bytes }); used += bytes; this.record("TX", line);
-      await this.transport.writeLine(line); if (!this.transport.connected || this.state !== "Run") break;
+      try { await this.transport.writeLine(line) }
+      catch (error) {
+        this.state = "Error"; this.failProgram("Échec d’écriture USB — aucune reprise automatique"); this.publish(); throw error;
+      }
+      if (!this.transport.connected || this.state !== "Run") break;
     }
     this.publish();
   }
   async pause() {
-    if (!this.transport.connected) return; await this.transport.writeRealtime("!"); this.state = "Hold";
+    if (!this.transport.connected || this.state !== "Run") throw new Error("Aucun programme en cours à mettre en pause");
+    await this.transport.writeRealtime("!"); this.state = "Hold";
     this.record("SYS", "Pause logicielle demandée (!) — ce n’est pas un arrêt d’urgence"); this.publish();
   }
   async resume() {
-    if (this.transport.kind === "web-serial") throw new Error("Reprise de programme réel interdite pendant P4");
     if (this.requiresReload) throw new Error("Reprise automatique interdite après reset ou déconnexion");
-    if (this.state !== "Hold") throw new Error("Aucun programme virtuel en pause");
+    if (this.state !== "Hold") throw new Error("Aucun programme en pause");
+    if (this.transport.kind === "web-serial" && (!this.realProgramAuthorized || !this.realMotionArmed || !this.positionConfirmed))
+      throw new Error("Reprise réelle interdite : armement ou références invalides");
     this.state = "Run"; await this.transport.writeRealtime("~"); await this.pump();
   }
   async interrupt() {
     if (this.transport.connected) await this.transport.writeRealtime("!");
-    this.queue = []; this.pending = []; this.state = "Interrupted"; this.requiresReload = true;
-    this.disarm("Interruption logicielle — ce n’est pas un arrêt d’urgence physique"); this.publish();
+    this.state = "Interrupted"; this.failProgram("Interruption logicielle — ce n’est pas un arrêt d’urgence physique"); this.publish();
   }
   async reset() {
-    if (!this.transport.connected) return; this.queue = []; this.pending = []; this.requiresReload = true;
-    this.disarm("Reset logiciel demandé — références invalidées, aucune reprise automatique");
+    if (!this.transport.connected) return; this.failProgram("Reset logiciel demandé — références invalidées, aucune reprise automatique");
     this.diagnosticCompleted = false;
     await this.transport.writeRealtime("reset"); this.publish();
   }
   async poll() { if (this.transport.connected) await this.transport.writeRealtime("?") }
+
+  async startSpindle(rpm: number, pinsRemovedConfirmed: boolean, physicalStopReady: boolean) {
+    if (this.transport.kind !== "web-serial") throw new Error("La commande manuelle de broche concerne la CNC réelle");
+    if (!this.transport.connected || this.state !== "Idle" || !this.realMotionArmed || !this.positionConfirmed)
+      throw new Error("Broche autorisée uniquement connectée, armée, référencée et Idle");
+    if (!pinsRemovedConfirmed) throw new Error("Confirmer le retrait de toutes les pinces de palpage");
+    if (!physicalStopReady) throw new Error("Confirmer l’accès immédiat à la coupure physique");
+    if (!Number.isFinite(rpm) || rpm <= 0 || rpm > 100_000) throw new Error("Vitesse de broche invalide");
+    if (this.profile.maxSpindle !== null && rpm > this.profile.maxSpindle)
+      throw new Error("Vitesse de broche supérieure à la limite lue dans le profil");
+    await this.exclusive(() => this.lineAndWaitOk(`M3 S${Math.round(rpm)}`));
+    this.record("SYS", `Broche demandée à S${Math.round(rpm)} après confirmations explicites`); this.publish();
+  }
+  async stopSpindle() {
+    if (!this.transport.connected) throw new Error("Contrôleur déconnecté");
+    if (this.state !== "Idle") throw new Error("M5 manuel autorisé uniquement en état Idle ; en pause utiliser la coupure physique");
+    await this.exclusive(() => this.lineAndWaitOk("M5"));
+    this.record("SYS", "Arrêt de broche M5 demandé"); this.publish();
+  }
 
   private assertMotionAllowed() {
     if (!this.transport.connected || this.state !== "Idle") throw new Error("Mouvement autorisé uniquement connecté et Idle");
@@ -470,6 +557,6 @@ export class GrblSession {
     this.publish();
   }
   dispose() {
-    this.rejectWaiter(new Error("Session fermée")); this.unsubscribe?.(); this.unsubscribe = null; this.listeners.clear();
+    this.clearFinalPoll(); this.rejectWaiter(new Error("Session fermée")); this.unsubscribe?.(); this.unsubscribe = null; this.listeners.clear();
   }
 }

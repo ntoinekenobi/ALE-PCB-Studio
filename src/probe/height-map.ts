@@ -91,7 +91,7 @@ export function interpolateHeight(map: HeightMap, x: number, y: number) {
         index < map.y.length - 1 && y >= value && y <= map.y[index + 1],
     );
   if (xi < 0 || yi < 0)
-    throw new Error("Interpolation refusée hors de la grille mesurée");
+    throw new Error(`Interpolation refusée hors de la grille mesurée : X${x.toFixed(4)} Y${y.toFixed(4)} hors X${map.x[0].toFixed(4)}–${map.x.at(-1)!.toFixed(4)} Y${map.y[0].toFixed(4)}–${map.y.at(-1)!.toFixed(4)}`);
   const width = map.x.length,
     at = (ix: number, iy: number) => map.points[iy * width + ix],
     p00 = at(xi, yi),

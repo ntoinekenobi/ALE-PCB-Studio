@@ -1,10 +1,10 @@
 # Feuille de route et portes de validation
 
-25 novembre 2026 — ALP-0 à P4 validées ; P5 Auto-Level livrée logiciellement pour la première cartographie physique par l’utilisateur. Les phases sont des incréments vérifiables, pas un engagement de durée.
+25 novembre 2026 — ALP-0 à P5 validées ; P6 livrée logiciellement pour le parcours à vide et la première gravure physique supervisée. Les phases sont des incréments vérifiables, pas un engagement de durée.
 
 ## 1. État réel du projet
 
-| Élément | État après livraison P5 logicielle |
+| Élément | État après livraison P6 logicielle |
 | --- | --- |
 | ALP-0 et ALP-0B | Validés explicitement par l’utilisateur |
 | Références Git | ALP-0B : `4fffe2c` ; P1 : `d29b096` ; P2 : `c43259d` ; P3 : `e48c8a6` ; P4 : `a4cd5c1` / `alp-p4-validated` |
@@ -12,12 +12,13 @@
 | P2 | Faces contrôlées, isolation, perçage, dégagement, découpe, brut/fixations, ZIP multi-outil |
 | P3 | Analyse G-Code indépendante, import externe, profils machine, simulation et contrôleur GRBL virtuel |
 | P4 | Validée matériellement par l’utilisateur : USB, XYZ, origines, plaque 0,80 mm et cuivre direct |
-| P5 | Grille réelle, carte 2D/3D persistante et compensation bilinéaire livrées ; essai physique à faire |
+| P5 | Validée par l’utilisateur : cartographie cuivre et G-Code compensé opérationnels |
+| P6 | Streaming réel, broche, parcours à vide et isolation compensée livrés ; première gravure à faire |
 | Moteur et dépendances | 26 fichiers amont, versions et lockfile inchangés ; cinq exports ALP-0B bit à bit identiques |
-| Tests | 114 tests logiciels ; 29 scénarios navigateur en production et 29 en développement |
-| Matériel | P4 validée par l’utilisateur ; aucun port réel ouvert par Codex ; cartographie P5 non encore testée physiquement |
+| Tests | 122 tests logiciels ; 30 scénarios navigateur en production et 30 en développement |
+| Matériel | P4 et P5 validées par l’utilisateur ; aucun port réel ouvert par Codex ; gravure P6 non encore testée physiquement |
 | Déploiement | Aucun déploiement public ni push |
-| Suite | Essai P5 20 × 20 mm / 5 mm / 25 points ; P6 bloquée jusqu’à validation explicite |
+| Suite | Parcours à vide puis gravure d’isolation T01 sur coupon P2 ; validation physique requise avant P7 |
 
 ## 2. Progression proposée
 
@@ -91,13 +92,13 @@ Le panneau intégré planifie une zone automatique ou manuelle, offre 2,5/5/10 m
 
 Toute absence de `[PRB:…:1]`, point manquant, extrapolation, changement de XY/fixation ou position incertaine invalide la carte. Après changement d’outil, refaire Z et réconcilier explicitement la référence commune avant de conserver une carte.
 
-**Qualification logicielle :** 114 tests et 29 scénarios navigateur dans chacun des modes production/développement. L’essai navigateur réalise 25 points et génère un compensé sans erreur d’analyse. **Porte suivante :** l’utilisateur réalise la cartographie physique 20 × 20 mm / 5 mm, examine les valeurs et le compensé, puis valide P5. Aucun programme d’usinage réel n’est autorisé.
+**Qualification logicielle :** 114 tests et 29 scénarios navigateur dans chacun des modes production/développement. L’utilisateur a ensuite confirmé la cartographie et le G-Code compensé ; la porte P5 est franchie.
 
-### P6 — Coupon cuivre supervisé
+### P6 — Coupon cuivre supervisé : livrée logiciellement
 
-Exécuter isolation compensée, changements d’outils, perçage et découpe sur coupon sacrificiel avec paramètres qualifiés. Mesurer géométrie et continuité électrique.
+Le streaming USB réel gère le buffer GRBL, `ok`, fin confirmée à `Idle`, pause, reprise et interruption. La broche M3/M5 et le parcours à vide sont disponibles sous confirmations. Le premier jalon physique est volontairement limité à l’isolation compensée T01 ; perçage et découpe réels restent bloqués.
 
-**Sortie :** rapport matériel, photos et mesures ; aucun résultat logiciel seul ne franchit cette porte.
+**Qualification logicielle :** 122 tests et 30 scénarios navigateur dans chacun des modes production/développement. **Sortie encore requise :** parcours à vide, rapport matériel, photos et mesures de la gravure ; aucun résultat logiciel seul ne franchit cette porte.
 
 ### P7 — Distribution autonome
 
@@ -128,15 +129,15 @@ Pour chaque phase, conserver : commit ALE, versions tierces, corpus et empreinte
 | PCB change de forme après mesure | Profondeur d’isolation erronée | Fixation, répétabilité et points de contrôle P5/P6 |
 | Licence non résolue | Module non distribuable comme prévu | Notices tierces établies en ALP-0B ; licence du code original à choisir avant redistribution |
 
-## 5. Validation demandée après P5
+## 5. Validation demandée après livraison logicielle P6
 
-ALP-0 à P4 sont validées. La présente revue porte sur la cartographie réelle P5 et le G-Code compensé, sans exécution d’usinage.
+ALP-0 à P5 sont validées. La présente revue porte sur le parcours à vide et la première gravure d’isolation réelle.
 
-1. Exécuter le test 20 × 20 mm / 5 mm / 25 points selon [AUTO_LEVEL.md](AUTO_LEVEL.md).
-2. Contrôler les 25 mesures, les points invalides éventuels, l’écart total et la répétabilité.
-3. Générer puis examiner l’original et le compensé, sans envoyer ce dernier à la CNC.
-4. Valider ou corriger P5 ; ne pas démarrer P6 avant cette validation.
+1. Suivre [FIRST_REAL_ENGRAVING.md](FIRST_REAL_ENGRAVING.md) avec le coupon P2 et T01.
+2. Exécuter d’abord le parcours à vide, broche arrêtée et Z relevé.
+3. Si ce parcours est correct, lancer la gravure surveillée puis mesurer le coupon.
+4. Valider ou corriger P6 ; ne pas démarrer P7 avant cette validation.
 
 Le choix de licence du code original reste distinct pour une future redistribution. Aucun déploiement public n’est demandé.
 
-**Arrêt après livraison logicielle P5. La cartographie physique reste à valider ; P6 et l’exécution réelle de fabrication ne sont pas commencées.**
+**Arrêt après livraison logicielle P6. La première gravure physique reste à valider ; P7 n’est pas commencée.**

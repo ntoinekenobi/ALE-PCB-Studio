@@ -1,6 +1,6 @@
 # Limitations connues — P5
 
-25 novembre 2026. P4 est validée matériellement par l’utilisateur et figée au tag `alp-p4-validated` ; P5 est livrée logiciellement pour la cartographie physique. Aucun résultat logiciel n’autorise l’exécution réelle d’un programme de fabrication.
+25 novembre 2026. P5 est validée par l’utilisateur ; P6 autorise logiciellement le parcours à vide et la seule gravure d’isolation compensée. La première gravure reste à qualifier physiquement.
 
 ## Import et repères
 
@@ -50,7 +50,7 @@
 - La vue 3D est une projection visuelle amplifiée, pas un maillage métrologique, une détection de bosses entre points ou une simulation volumique.
 - Le diamètre effectif V est théorique à la profondeur nominale ; il ignore faux-rond, flexion, usure, cuivre, adhésif et variation réelle de profondeur.
 - Les limites de profil sont contrôlées lorsqu’elles sont connues. La CNC n’ayant pas de fins de course et les courses restant non confirmées, le logiciel ne peut pas certifier l’espace physique ; l’opérateur doit vérifier chaque point.
-- Un G-Code original et un compensé sont produits et analysés, mais leur exécution réelle est désactivée. La cartographie physique P5 et la qualité de gravure ne sont pas encore validées.
+- L’exécution réelle est limitée à l’isolation avec carte valide ; perçage et découpe réels restent désactivés. La qualité de gravure, le faux-rond et les paramètres de coupe ne sont pas encore validés.
 
 ## Persistance et interface
 

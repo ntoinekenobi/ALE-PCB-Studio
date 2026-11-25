@@ -1,8 +1,8 @@
 # ALE PCB Studio
 
-**P5 — cartographie multipoint et compensation Auto-Level, livrée le 25 novembre 2026 pour essai physique par l’utilisateur.** P4 est validée matériellement par l’utilisateur et figée au commit `a4cd5c1`, tag `alp-p4-validated`. Le moteur TraceMill, ses 26 fichiers amont et les versions de dépendances restent figés.
+**P6 — première gravure réelle, livrée logiciellement le 25 novembre 2026 pour essai physique par l’utilisateur.** P5 est validée et figée ; le moteur TraceMill, ses 26 fichiers amont et les versions de dépendances restent figés.
 
-ALE PCB Studio prépare et simule isolation, perçage, dégagement et découpe de PCB. Aucun compte, abonnement ou backend métier n’est requis. **P5 permet une cartographie réelle du cuivre et produit un G-Code compensé analysé, mais n’autorise toujours ni l’exécution physique de programmes, ni la broche, ni l’EEPROM, ni le homing.**
+ALE PCB Studio prépare et simule isolation, perçage, dégagement et découpe de PCB. Aucun compte, abonnement ou backend métier n’est requis. **P6 autorise l’exécution réelle de la seule gravure d’isolation, le G-Code compensé, la broche et le parcours à vide sous confirmations explicites. L’EEPROM, le homing, le perçage et la découpe réels restent hors de ce jalon.**
 
 ## Lancer l’application
 
@@ -44,6 +44,8 @@ Le palpage simple vérifie firmware GRBL 1.1, état modal `M5`, entrée PROBE, r
 
 Le panneau **Auto-Level P5** propose la zone automatique du programme ou un rectangle manuel, les espacements 2,5/5/10 mm, une estimation, les vues 2D/3D et la compensation bilinéaire. Le premier essai préconfiguré est 20 × 20 mm avec 5 mm d’espacement, soit 25 points. Lire [AUTO_LEVEL.md](AUTO_LEVEL.md) avant l’essai : palpage Z0 contrôlé obligatoire, broche arrêtée et pinces retirées avant tout futur usinage.
 
+Dans P6, sélectionner ensuite **Compensé Auto-Level**. Le panneau **Gravure d’isolation · P6** exige la carte valide, les références, le brut et ses fixations, le retrait des pinces et l’accès à la coupure physique. Effectuer d’abord le parcours à vide : M3/M4 sont neutralisés et tous les Z absolus sont relevés. Lire [FIRST_REAL_ENGRAVING.md](FIRST_REAL_ENGRAVING.md) avant toute rotation de broche.
+
 La catégorie **Mes outils** contient les références physiques CncFraises T01 `PJ1D30EVOMAX` et T02 `FC2D1004FTEVO`. T01 est le choix initial d’une nouvelle isolation avec 0,06 mm, 100/30 mm/min, une passe et grille Auto-Level 5 mm ; son diamètre effectif théorique est calculé par la formule V-Cut (0,1322 mm à 0,06 mm). T02 est enregistrée comme fraise FishTail Ø1 mm à deux dents, coupe au centre : elle n’est pas proposée comme foret PCB. Tous les paramètres d’usinage associés restent modifiables et explicitement expérimentaux ; la consigne de broche initiale reste une valeur logicielle non qualifiée, pas une mesure de vitesse réelle.
 
 ## Projets et outils
@@ -84,7 +86,7 @@ ALP_BROWSER_CHANNEL=chrome ALP_DEV_SERVER=1 npm run test:e2e
 
 Sous PowerShell, définir les variables séparément, par exemple `$env:ALP_BROWSER_CHANNEL = "chrome"`, puis `npm run qualify`. Windows reste une plateforme cible non exécutée dans ce rapport.
 
-**Résultats : 117 tests logiciels, 29 scénarios navigateur en production et 29 en développement.** Les tests P5 cartographient 25 points avec un port série simulé ; aucune CNC réelle n’a été contactée par Codex. Les cinq G-Code historiques sont comparés à leurs SHA-256. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé.
+**Résultats : 122 tests logiciels, 30 scénarios navigateur en production et 30 en développement.** Les tests P5/P6 cartographient le cuivre et exécutent un parcours à vide compensé avec un port série simulé ; aucune CNC réelle n’a été contactée par Codex. Les cinq G-Code historiques sont comparés à leurs SHA-256. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé.
 
 Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) reste accessible, avec ses six scénarios conservés. Son placement de qualification à +5 mm est explicitement indiqué dans cette ancienne interface ; l’atelier P1 utilise le repère source.
 
@@ -92,6 +94,8 @@ Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) re
 
 | Document | Contenu |
 | --- | --- |
+| [P6_VALIDATION_REPORT.md](P6_VALIDATION_REPORT.md) | Streaming réel, protections, tests et limites P6 |
+| [FIRST_REAL_ENGRAVING.md](FIRST_REAL_ENGRAVING.md) | Procédure exacte du parcours à vide et du premier coupon |
 | [P5_VALIDATION_REPORT.md](P5_VALIDATION_REPORT.md) | Qualification logicielle P5, résultats et porte d’essai physique |
 | [AUTO_LEVEL.md](AUTO_LEVEL.md) | Procédure 25 points, sécurité, carte et compensation |
 | [P4_VALIDATION_REPORT.md](P4_VALIDATION_REPORT.md) | Qualification logicielle P4 et séparation de la qualification physique |
@@ -113,6 +117,6 @@ Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) re
 | [CAM_ADAPTER.md](CAM_ADAPTER.md) | Adaptation du moteur, dont extension P2 |
 | [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) | Licences, attributions et redistribution |
 
-Captures de l’application : [Auto-Level P5 avec 25 points simulés](reports/P5-auto-level.png), [pilotage réel P4 avec port mocké](reports/P4-real-control.png), [Machine virtuelle](reports/P3-machine-virtual.png), [G-Code bloqué](reports/P3-gcode-blocked.png), [lot de fabrication P2](reports/P2-manufacturing.png) et [fixation bloquante](reports/P2-stock-zones.png).
+Captures de l’application : [parcours à vide réel P6 sur port mocké](reports/P6-real-dry-run.png), [Auto-Level P5](reports/P5-auto-level.png), [pilotage réel P4 avec port mocké](reports/P4-real-control.png), [Machine virtuelle](reports/P3-machine-virtual.png), [G-Code bloqué](reports/P3-gcode-blocked.png), [lot de fabrication P2](reports/P2-manufacturing.png) et [fixation bloquante](reports/P2-stock-zones.png).
 
-Les documents d’architecture et d’audit initiaux restent disponibles : [spécification](PROJECT_SPECIFICATION.md), [audit](OPEN_SOURCE_AUDIT.md), [architecture](ARCHITECTURE.md), [sécurité](CNC_SAFETY.md), [plan de tests](TEST_PLAN.md), [rapport ALP-0B](QUALIFICATION_REPORT.md) et [rapport P1](P1_VALIDATION_REPORT.md). Le code original ALE reste sans licence de redistribution choisie ; les licences tierces sont conservées. **La cartographie physique P5 doit maintenant être effectuée par l’utilisateur. Ne pas exécuter le G-Code compensé ni commencer P6 avant validation.**
+Les documents d’architecture et d’audit initiaux restent disponibles : [spécification](PROJECT_SPECIFICATION.md), [audit](OPEN_SOURCE_AUDIT.md), [architecture](ARCHITECTURE.md), [sécurité](CNC_SAFETY.md), [plan de tests](TEST_PLAN.md), [rapport ALP-0B](QUALIFICATION_REPORT.md) et [rapport P1](P1_VALIDATION_REPORT.md). Le code original ALE reste sans licence de redistribution choisie ; les licences tierces sont conservées. **Le parcours à vide puis la première gravure P6 doivent maintenant être exécutés et validés par l’utilisateur avant toute phase suivante.**

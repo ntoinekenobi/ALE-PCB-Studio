@@ -251,3 +251,19 @@ P3 ajoute 17 tests logiciels et 3 scénarios navigateur, tous conservés avec le
 | HGT-01/02 | grille, durée, points interdits et plafond de taille | planification synthétique, aucune acquisition |
 
 Résultat : **90 tests logiciels, 24 scénarios navigateur en production et 24 en développement**, types, frontières et build réussis. Les six programmes P2 sont relus par le nouvel analyseur et les dépendances restent inchangées. Aucun niveau matériel T3–T5, Web Serial, accès USB, EEPROM, mouvement, broche ou palpage réel n’a été exécuté.
+
+## 16. Couverture exécutée en P4
+
+P4 ajoute 14 tests logiciels et 3 scénarios navigateur, tous sur transports Web Serial simulés. Les 90 tests et 24 scénarios antérieurs restent exécutés.
+
+| IDs visés | Contrôle P4 exécuté | Preuve |
+| --- | --- | --- |
+| SER-01/02/03 | ouverture manuelle, 115200 configurable, fragments CR/LF, délais | `tests/p4/control.test.ts` |
+| SER-04/05/06 | bannière/reset, erreur, alarme, perte de flux, fermeture | suite P4 et session GRBL |
+| SAFE-01/04/07 | aucune commande automatique, aucun `$H`/EEPROM/programme réel, armement | suite P4 et tests navigateur |
+| JOG-01/04 | `$J=` unitaire, pas/vitesse, sérialisation, annulation 0x85 | suite P4 |
+| ORG-01/03 | G92 X/Y/Z/XY, aucune reprise ou retour origine réel | suite P4 |
+| PRB-01/04 | sonde active, absence contact, M5, `[PRB]`, 0,80 mm, double contact | suite P4 |
+| UI-04/05 | mode réel distinct, diagnostic/export, assistant neuf étapes, absence Web Serial | `tests/browser/p4.spec.ts` |
+
+Résultat attendu après passe finale : **104 tests logiciels, 27 scénarios navigateur en production et 27 en développement**, types/frontières/build réussis. Cela reste un niveau logiciel avec faux ports ; les critères matériels T3–T5 doivent être exécutés par l’utilisateur selon [FIRST_CONNECTION_GUIDE.md](FIRST_CONNECTION_GUIDE.md).

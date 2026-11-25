@@ -10,6 +10,9 @@ export interface VirtualGrblFaults {
   errorOnLine?: number;
   alarmOnLine?: number;
   disconnectOnLine?: number;
+  probeAlreadyActive?: boolean;
+  probeFailure?: boolean;
+  probeResultZ?: number;
 }
 
 export class VirtualGrblTransport implements GrblTransport {
@@ -23,6 +26,7 @@ export class VirtualGrblTransport implements GrblTransport {
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private unitFactor = 1;
   private absolute = true;
+  private probeActive = false;
 
   constructor(public faults: VirtualGrblFaults = {}) {}
 
@@ -56,6 +60,7 @@ export class VirtualGrblTransport implements GrblTransport {
     this.lineCount = 0;
     this.unitFactor = 1;
     this.absolute = true;
+    this.probeActive = this.faults.probeAlreadyActive ?? false;
     this.emitText("Grbl 1.1h ['$' for help]\r\n");
     this.status();
   }
@@ -76,7 +81,7 @@ export class VirtualGrblTransport implements GrblTransport {
       z: this.mpos.z - this.wco.z,
     };
     this.emitText(
-      `<${this.state}|MPos:${this.mpos.x.toFixed(3)},${this.mpos.y.toFixed(3)},${this.mpos.z.toFixed(3)}|WPos:${wpos.x.toFixed(3)},${wpos.y.toFixed(3)},${wpos.z.toFixed(3)}|Bf:15,128>\r\n`,
+      `<${this.state}|MPos:${this.mpos.x.toFixed(3)},${this.mpos.y.toFixed(3)},${this.mpos.z.toFixed(3)}|WPos:${wpos.x.toFixed(3)},${wpos.y.toFixed(3)},${wpos.z.toFixed(3)}|Bf:15,128${this.probeActive ? "|Pn:P" : ""}>\r\n`,
     );
   }
 
@@ -133,7 +138,37 @@ export class VirtualGrblTransport implements GrblTransport {
       return;
     }
     if (line === "$$") {
-      this.emitText("$0=10\r\n$110=1000.000\r\n$111=1000.000\r\n$112=200.000\r\nok\r\n");
+      this.emitText("$0=10\r\n$6=0\r\n$20=0\r\n$21=0\r\n$22=0\r\n$30=10000\r\n$31=0\r\n$100=800.000\r\n$101=800.000\r\n$102=800.000\r\n$110=1000.000\r\n$111=1000.000\r\n$112=200.000\r\n$120=50.000\r\n$121=50.000\r\n$122=20.000\r\n$130=300.000\r\n$131=180.000\r\n$132=45.000\r\nok\r\n");
+      return;
+    }
+    if (line === "$G") {
+      this.emitText("[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]\r\nok\r\n");
+      return;
+    }
+    if (line === "$#") {
+      this.emitText("[G54:0.000,0.000,0.000]\r\n[G92:0.000,0.000,0.000]\r\n[PRB:0.000,0.000,0.000:0]\r\nok\r\n");
+      return;
+    }
+    if (line === "$N") {
+      this.emitText("$N0=\r\n$N1=\r\nok\r\n");
+      return;
+    }
+    if (/\bG38\.2\b/i.test(line)) {
+      if (this.probeActive) {
+        this.emitText("ALARM:4\r\n");
+        return;
+      }
+      if (this.faults.probeFailure) {
+        this.emitText("ALARM:5\r\n");
+        return;
+      }
+      this.mpos.z = this.faults.probeResultZ ?? -1;
+      this.probeActive = true;
+      this.emitText(`[PRB:${this.mpos.x.toFixed(3)},${this.mpos.y.toFixed(3)},${this.mpos.z.toFixed(3)}:1]\r\n`);
+      this.later(() => {
+        if (!this.connected) return;
+        this.emitText("ok\r\n");
+      });
       return;
     }
     if (/\bG20\b/i.test(line)) this.unitFactor = 25.4;
@@ -155,6 +190,7 @@ export class VirtualGrblTransport implements GrblTransport {
           value = Number(match[2]) * this.unitFactor;
         this.mpos[key] = this.absolute ? value + this.wco[key] : this.mpos[key] + value;
       }
+      if (/\bG0\b/i.test(line) && /\bZ\+?/i.test(line)) this.probeActive = false;
     }
     this.state = /\bG[0123]\b/i.test(line) ? "Run" : this.state;
     this.later(() => {

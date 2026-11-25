@@ -1,8 +1,8 @@
 # ALE PCB Studio
 
-**P3 — qualification G-Code et contrôleur GRBL virtuel, livrée le 25 novembre 2026 pour validation.** P2 est validée et conservée au commit `c43259dd094842f208bb16bcad8f425a4c73e0d8`, tag `alp-p2-validated`. Le moteur TraceMill, ses 26 fichiers amont et les versions de dépendances restent figés.
+**P4 — transport Web Serial, pilotage manuel et palpage Z simple, livrée le 25 novembre 2026 pour qualification physique par l’utilisateur.** P3 est validée au commit `e48c8a6`, tag `alp-p3-validated`. Le moteur TraceMill, ses 26 fichiers amont et les versions de dépendances restent figés.
 
-ALE PCB Studio prépare et simule isolation, perçage, dégagement et découpe de PCB. Aucun compte, abonnement ou backend métier n’est requis. **Aucune connexion série, commande CNC, écriture EEPROM, broche ou palpage réel n’est disponible. Les G-Code sont non validés pour une utilisation matérielle.**
+ALE PCB Studio prépare et simule isolation, perçage, dégagement et découpe de PCB. Aucun compte, abonnement ou backend métier n’est requis. **P4 permet une connexion USB choisie par l’utilisateur, le diagnostic, des jogs unitaires, des origines temporaires et un palpage ponctuel. L’exécution réelle de programmes, la broche, l’EEPROM, le homing et l’Auto-Level restent interdits. Les G-Code sont non validés pour une utilisation matérielle.**
 
 ## Lancer l’application
 
@@ -16,7 +16,7 @@ npm run dev
 
 Ouvrir [ALE PCB Studio](http://127.0.0.1:5173/). Si un serveur du projet est déjà actif sur ce port, le réutiliser. L’installation initiale nécessite Internet ; l’application fonctionne ensuite avec ses fichiers locaux, sans requête vers un service distant. Ne pas ouvrir `index.html` en `file://`.
 
-## Utilisation P2 et Machine virtuelle P3
+## Utilisation P2, simulateur P3 et pilotage P4
 
 1. Charger la carte de démonstration ou glisser les Gerber/Excellon dans l’atelier. Le bouton **Importer** accepte plusieurs fichiers simultanément, y compris le manifeste KiCad `.gbrjob`.
 2. Vérifier les rôles reconnus : cuivre supérieur/inférieur, perçages, contour Edge.Cuts **exporté en Gerber**. Attribuer explicitement les couches ambiguës. Un nom déjà présent remplace ce fichier dans le projet et invalide les parcours.
@@ -38,6 +38,10 @@ Le profil **ALE CNC 3018** conserve uniquement les caractéristiques confirmées
 
 Les jogs virtuels proposent les pas 0,01/0,1/1/10 mm ou un pas personnalisé, une vitesse réglable, les zéros X/Y/Z/XY, annulation et retour XY0 après dégagement Z. Le panneau Palpage valide seulement des paramètres et modèles synthétiques ; il ne contient aucun G38.2 ni accès matériel.
 
+Dans l’espace Machine, choisir **Machine réelle · Web Serial** pour P4. Le bouton USB ouvre le sélecteur du navigateur ; aucune commande n’est envoyée automatiquement. Autoriser ensuite le diagnostic en lecture seule, examiner/exporter ses résultats, confirmer la zone libre et armer les mouvements. Les jogs réels sont unitaires et sérialisés. Les zéros utilisent `G92`, sans EEPROM. Consulter [FIRST_CONNECTION_GUIDE.md](FIRST_CONNECTION_GUIDE.md) avant le premier essai.
+
+Le palpage P4C vérifie firmware GRBL 1.1, état modal `M5`, entrée PROBE, résultat `[PRB:…:1]` et retour inactif après remontée. La plaque applique 0,80 mm ; le cuivre direct applique 0 mm avec confirmation expérimentale. Aucun palpage ne démarre sans armement. Voir [PROBE_CALIBRATION.md](PROBE_CALIBRATION.md).
+
 ## Projets et outils
 
 **Enregistrer** écrit dans IndexedDB les sources, outils, opérations, paramètres et préférences. Projet et bibliothèque sont écrits dans une transaction atomique ; une erreur reste affichée et le projet reste marqué non enregistré. Les modifications de bibliothèque effectuées dans son dialogue sont persistées immédiatement ; les modifications de géométrie depuis le panneau droit sont conservées avec **Enregistrer**. Un outil utilisé ne peut pas être supprimé avant réaffectation de ses opérations.
@@ -58,6 +62,7 @@ npm run test:e2e
 npm run report:p1
 npm run report:p2
 npm run report:p3
+npm run report:p4
 ```
 
 Ou, avec Google Chrome déjà installé, exécuter toute la chaîne :
@@ -74,7 +79,7 @@ ALP_BROWSER_CHANNEL=chrome ALP_DEV_SERVER=1 npm run test:e2e
 
 Sous PowerShell, définir les variables séparément, par exemple `$env:ALP_BROWSER_CHANNEL = "chrome"`, puis `npm run qualify`. Windows reste une plateforme cible non exécutée dans ce rapport.
 
-**Résultats : 90 tests logiciels (39 ALP-0B + 25 P1 + 9 P2 + 17 P3), 24 scénarios navigateur en production et 24 en développement.** Les cinq G-Code historiques sont comparés à leurs SHA-256 au tag de référence. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé. `npm run preview` permet de vérifier ce build sur [le port 4173](http://127.0.0.1:4173/).
+**Résultats : 104 tests logiciels (90 historiques + 14 P4), 27 scénarios navigateur en production et 27 en développement.** Les tests P4 emploient des ports série simulés ; aucune CNC réelle n’a été contactée. Les cinq G-Code historiques sont comparés à leurs SHA-256. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé.
 
 Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) reste accessible, avec ses six scénarios conservés. Son placement de qualification à +5 mm est explicitement indiqué dans cette ancienne interface ; l’atelier P1 utilise le repère source.
 
@@ -82,6 +87,10 @@ Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) re
 
 | Document | Contenu |
 | --- | --- |
+| [P4_VALIDATION_REPORT.md](P4_VALIDATION_REPORT.md) | Qualification logicielle P4 et séparation de la qualification physique |
+| [FIRST_CONNECTION_GUIDE.md](FIRST_CONNECTION_GUIDE.md) | Première connexion et essais manuels progressifs |
+| [GRBL_REAL_TRANSPORT.md](GRBL_REAL_TRANSPORT.md) | Web Serial, diagnostic, commandes et invariants |
+| [PROBE_CALIBRATION.md](PROBE_CALIBRATION.md) | Plaque 0,80 mm, cuivre direct et répétabilité |
 | [P3_VALIDATION_REPORT.md](P3_VALIDATION_REPORT.md) | Couverture P3, preuves, décisions et porte P4 |
 | [GCODE_VALIDATION.md](GCODE_VALIDATION.md) | Sous-ensemble analysé, états modaux et diagnostics |
 | [GRBL_PROTOCOL.md](GRBL_PROTOCOL.md) | Transport virtuel, buffer, erreurs et limites |
@@ -97,6 +106,6 @@ Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) re
 | [CAM_ADAPTER.md](CAM_ADAPTER.md) | Adaptation du moteur, dont extension P2 |
 | [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) | Licences, attributions et redistribution |
 
-Captures de l’application réelle : [Machine virtuelle](reports/P3-machine-virtual.png), [G-Code bloqué](reports/P3-gcode-blocked.png), [lot de fabrication P2](reports/P2-manufacturing.png) et [fixation bloquante](reports/P2-stock-zones.png). Les captures P1 restent conservées dans `reports/`.
+Captures de l’application : [pilotage réel P4 avec port mocké](reports/P4-real-control.png), [Machine virtuelle](reports/P3-machine-virtual.png), [G-Code bloqué](reports/P3-gcode-blocked.png), [lot de fabrication P2](reports/P2-manufacturing.png) et [fixation bloquante](reports/P2-stock-zones.png).
 
-Les documents d’architecture et d’audit initiaux restent disponibles : [spécification](PROJECT_SPECIFICATION.md), [audit](OPEN_SOURCE_AUDIT.md), [architecture](ARCHITECTURE.md), [sécurité](CNC_SAFETY.md), [plan de tests](TEST_PLAN.md), [rapport ALP-0B](QUALIFICATION_REPORT.md) et [rapport P1](P1_VALIDATION_REPORT.md). Le code original ALE reste sans licence de redistribution choisie ; les licences tierces sont conservées. **Attendre la validation utilisateur avant P4. Aucun pilotage matériel n’est autorisé.**
+Les documents d’architecture et d’audit initiaux restent disponibles : [spécification](PROJECT_SPECIFICATION.md), [audit](OPEN_SOURCE_AUDIT.md), [architecture](ARCHITECTURE.md), [sécurité](CNC_SAFETY.md), [plan de tests](TEST_PLAN.md), [rapport ALP-0B](QUALIFICATION_REPORT.md) et [rapport P1](P1_VALIDATION_REPORT.md). Le code original ALE reste sans licence de redistribution choisie ; les licences tierces sont conservées. **P5 n’est pas commencé. La qualification physique P4 doit être effectuée par l’utilisateur avant toute extension.**

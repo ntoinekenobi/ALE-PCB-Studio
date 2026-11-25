@@ -821,7 +821,7 @@ export default function App() {
         </div>
         <div className="mode-pill">
           <i />
-          {t("simulation")}
+          {machineOpen ? "Local · P4 protégé" : t("simulation")}
         </div>
       </header>
       <nav className="command-bar" aria-label="Actions du projet">
@@ -883,10 +883,11 @@ export default function App() {
         }}
       />
       <div className="hardware-banner">
-        <span className="p1-tag">P3</span>
-        <span className="validated-phase" title="Jalon de fabrication validé">P2</span>
+        <span className="p1-tag">P4</span>
+        <span className="validated-phase" title="Jalon logiciel validé">P3</span>
+        <span className="validated-phase" title="Jalon fabrication simulée validé">P2</span>
         <strong>{t("hardwareWarning")}</strong>
-        <span>Aucun accès CNC · aucun palpage · aucune connexion série</span>
+        <span>Pilotage manuel P4 uniquement · aucun programme réel · aucune broche</span>
       </div>
       {machineOpen && (
         <MachineWorkspace

@@ -1,21 +1,22 @@
 # Feuille de route et portes de validation
 
-25 novembre 2026 — ALP-0, ALP-0B, P1 et P2 validées ; P3 qualification G-Code et GRBL virtuel livrée pour revue. Les phases sont des incréments vérifiables, pas un engagement de durée. Une phase échouée revient à sa qualification ; on ne contourne pas un défaut de sécurité pour tenir un calendrier.
+25 novembre 2026 — ALP-0 à P3 validées ; P4A/P4B/P4C livrées pour qualification physique manuelle par l’utilisateur. Les phases sont des incréments vérifiables, pas un engagement de durée.
 
 ## 1. État réel du projet
 
-| Élément | État après P3 |
+| Élément | État après P4 logiciel |
 | --- | --- |
 | ALP-0 et ALP-0B | Validés explicitement par l’utilisateur |
-| Références Git | ALP-0B : `4fffe2c` / `alp-0b-validated` ; P1 : `d29b096` / `alp-p1-validated` ; P2 : `c43259d` / `alp-p2-validated` |
+| Références Git | ALP-0B : `4fffe2c` ; P1 : `d29b096` ; P2 : `c43259d` ; P3 : `e48c8a6` / `alp-p3-validated` |
 | P1 | Validée : atelier français, import multicouche, vue métrique, outils, IndexedDB, projets portables |
 | P2 | Faces contrôlées, isolation, perçage, dégagement, découpe, brut/fixations, ZIP multi-outil |
 | P3 | Analyse G-Code indépendante, import externe, profils machine, simulation et contrôleur GRBL virtuel |
+| P4 | Web Serial, diagnostic lecture seule, jogs unitaires, G92 et palpage Z simple protégés |
 | Moteur et dépendances | 26 fichiers amont, versions et lockfile inchangés ; cinq exports ALP-0B bit à bit identiques |
-| Tests | 90 tests logiciels ; 24 scénarios navigateur en production et 24 en développement |
-| Matériel | Aucun accès série, mouvement, EEPROM, broche, palpage ou firmware |
+| Tests | 104 tests logiciels ; 27 scénarios navigateur en production et 27 en développement |
+| Matériel | Aucun port réel ouvert par Codex ; qualification physique restant à faire par l’utilisateur |
 | Déploiement | Aucun déploiement public ni push |
-| Suite | Validation de P3 attendue ; P4 non démarrée ; aucun pilotage matériel autorisé |
+| Suite | Essais physiques P4 progressifs ; P5 bloquée jusqu’à validation explicite |
 
 ## 2. Progression proposée
 
@@ -28,9 +29,9 @@ flowchart LR
   P1 --> P2[P2 Fabrication simple face simulée]
   P2 --> G2{P2 validée}
   G2 --> P3[P3 G-Code et GRBL virtuel]
-  P3 --> G3{Validation P3 attendue}
+  P3 --> G3{P3 validée}
   G3 --> P4[P4 USB, diagnostic et jogs]
-  P4 --> G1{Accord palpage distinct}
+  P4 --> G1{Qualification physique P4}
   G1 --> P5[P5 Palpage et Auto-Level]
   P5 --> P6[P6 Coupon cuivre supervisé]
   P6 --> P7[P7 Livraison autonome]
@@ -73,17 +74,17 @@ Livraison effectuée sur la branche `codex/p3-gcode-qualification` : analyseur i
 
 Les six programmes P2 sont relus sans erreur bloquante. Le profil ALE CNC 3018 conserve les inconnues matérielles à `null`, les jogs sans homing et les calculs de palpage restent virtuels. 90 tests logiciels et 24 scénarios navigateur passent en production comme en développement, sans modification des dépendances ni des 26 fichiers TraceMill. Preuves : [P3_VALIDATION_REPORT.md](P3_VALIDATION_REPORT.md).
 
-**Porte G3 :** présenter les résultats, limites, captures et scénarios de panne ; attendre validation. Aucun Web Serial ou accès matériel n’est présent.
+**Porte G3 franchie :** validation explicite reçue ; commit `e48c8a6` tagué `alp-p3-validated` avant P4.
 
-### P4 — USB, diagnostic GRBL et pilotage manuel : spécifiée, non autorisée
+### P4 — USB, diagnostic GRBL et pilotage manuel : livrée logiciellement
 
-Après validation de P3 et autorisation spécifique de première connexion : ouvrir le port en tenant compte du reset possible, lire seulement `$I`, `$$`, `$G`, `$#`, `$N` et `?`, puis renseigner le profil ALE CNC 3018. Qualifier progressivement `$J` avec pas et vitesse bornés, zéros XY manuels et retour origine après dégagement. Ne jamais utiliser `$H` sur cette machine sans fins de course et ne jamais écrire l’EEPROM automatiquement.
+Web Serial est isolé derrière l’abstraction P3. Le diagnostic lit seulement `$I`, `$$`, `$G`, `$#`, `$N` et `?`. Les jogs `$J=` sont unitaires, armés, bornés et sérialisés ; les origines emploient `G92`. Le palpage ponctuel vérifie M5, PROBE et `[PRB]`, compense la plaque 0,80 mm ou le cuivre direct 0 mm et permet la répétabilité au même point. `$H`, EEPROM, retour origine réel, programme réel et broche restent bloqués.
 
-**Entrée obligatoire :** validation P3, mission P4 explicite et autorisation spécifique de connexion physique. P4 n’est pas démarrée.
+**Qualification logicielle :** 14 tests P4 et 3 scénarios navigateur sur mocks, sans accès au port physique. **Porte suivante :** l’utilisateur exécute [FIRST_CONNECTION_GUIDE.md](FIRST_CONNECTION_GUIDE.md), consigne firmware, sens, vitesses et répétabilité, puis valide P4.
 
-### P5 — Palpage Z, répétabilité et Auto-Level : spécifiée, non autorisée
+### P5 — Cartographie et Auto-Level : spécifiée, non autorisée
 
-**Entrée :** P4 validée, G38.2 confirmé, machine et références qualifiées, protections et arrêt indépendant disponibles, opérateur présent, essais de palpage explicitement autorisés.
+**Entrée :** qualification physique P4 validée, G38.2 confirmé sur la machine, références qualifiées, protections et arrêt indépendant disponibles.
 
 Qualifier d’abord le test manuel de contact, puis un palpage unique avec plaque de 0,80 mm. Comparer répétabilité plaque/cuivre direct et vitesses. Seulement ensuite : grille multipoint avant gravure, points invalides, visualisation, interpolation bilinéaire, segmentation et contrôle indépendant du G-Code compensé.
 
@@ -122,18 +123,19 @@ Pour chaque phase, conserver : commit ALE, versions tierces, corpus et empreinte
 | Débit de segments compensés trop élevé | Affamement du planner, marques d’arrêt | Mesure taille/débit, tolérance et segmentation à qualifier après P3 |
 | Firmware/carte non prévu | Commandes ou buffers incompatibles | Champs `null`, diagnostic P4 en lecture seule |
 | Broche non contrôlable ou contact instable | Palpage dangereux/inutilisable | Vérification physique et procédure, aucune grille avant P5 |
-| Veille, USB perdu, onglet fermé | Machine pouvant continuer | Arrêt matériel, pas de reprise automatique ; P3 ne prouve que le virtuel |
+| Veille, USB perdu, onglet fermé | Machine pouvant continuer | Arrêt matériel, pas de reprise automatique ; P4 invalide l’état mais ne garantit pas l’arrêt physique |
 | PCB change de forme après mesure | Profondeur d’isolation erronée | Fixation, répétabilité et points de contrôle P5/P6 |
 | Licence non résolue | Module non distribuable comme prévu | Notices tierces établies en ALP-0B ; licence du code original à choisir avant redistribution |
 
-## 5. Validation demandée après P3
+## 5. Validation demandée après P4
 
-ALP-0, ALP-0B, P1 et P2 sont validées. La présente revue porte sur les livrables P3, l’analyse G-Code, les profils et le protocole virtuel.
+ALP-0 à P3 sont validées. La présente revue porte sur le transport réel P4, ses gardes logicielles et la procédure d’essai physique.
 
-1. Accepter ou corriger la qualification logicielle P3.
-2. Autoriser séparément P4 et sa première connexion, ou demander des corrections.
-3. Conserver les portes de qualification simulée puis matérielle : aucun pilotage réel avant accord spécifique.
+1. Revoir la qualification logicielle P4 et ses limites.
+2. Effectuer manuellement la première connexion et les essais progressifs documentés.
+3. Consigner firmware, sens, paramètres et répétabilité ; valider ou corriger P4.
+4. Ne pas démarrer P5 avant cette validation.
 
 Le choix de licence du code original reste distinct pour une future redistribution. Aucun déploiement public n’est demandé.
 
-**Arrêt après livraison P3. P4 et le pilotage matériel ne sont pas commencés.**
+**Arrêt après livraison logicielle P4. P5, Auto-Level et exécution réelle de fabrication ne sont pas commencés.**

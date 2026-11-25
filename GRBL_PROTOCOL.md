@@ -1,6 +1,6 @@
-# Architecture du protocole GRBL — P3
+# Architecture du protocole GRBL — P3/P4
 
-25 novembre 2026. P3 implémente uniquement un transport virtuel. Aucun appel Web Serial, aucune demande de permission navigateur et aucun accès USB/série ne sont présents.
+25 novembre 2026. Le transport virtuel P3 reste inchangé. P4 ajoute un transport Web Serial isolé, ouvert uniquement par le clic utilisateur et sans commande automatique. La conception et les gardes réelles sont détaillées dans [GRBL_REAL_TRANSPORT.md](GRBL_REAL_TRANSPORT.md).
 
 ## Frontières
 
@@ -9,12 +9,12 @@ flowchart LR
   UI[Interface Machine] --> S[GrblSession]
   S --> T[Interface GrblTransport]
   T --> V[VirtualGrblTransport P3]
-  T -. phase future autorisée .-> W[Web Serial non implémenté]
+  T --> W[WebSerialTransport P4]
   V --> RX[Fragments, ok, error, ALARM, états]
   RX --> S
 ```
 
-`GrblTransport` expose connexion, déconnexion, ligne, commande temps réel et abonnement aux événements. Son type P3 est littéralement `virtual`. Le commentaire de frontière réserve une implémentation réelle future, sans code dormant capable d’ouvrir un port.
+`GrblTransport` expose connexion, déconnexion, ligne, commande temps réel et abonnement aux événements. Ses types sont `virtual` et `web-serial`. Seul `src/grbl/web-serial.ts` touche l’API navigateur ; le contrôle de frontières interdit cet accès ailleurs.
 
 ## Session et buffer
 
@@ -29,10 +29,10 @@ flowchart LR
 | `?` | Rapport d’état | Lecture simulée |
 | `!` | Run → Hold | N’est pas un arrêt d’urgence |
 | `~` | Hold → Run | Action explicite seulement |
-| annulation jog `0x85` conceptuelle | Jog → Idle virtuel | Aucun octet réel émis en P3 |
+| annulation jog `0x85` | Jog → Idle virtuel ou demande d’annulation réelle | Pas un arrêt d’urgence |
 | reset `0x18` conceptuel | Bannière, file invalidée | Rechargement obligatoire |
 
-Les jogs utilisent une intention `$J=G91 G21 …` dans le simulateur. L’origine virtuelle utilise G92. Le retour origine dégage d’abord Z, puis rejoint XY0 dans le repère de travail ; il exige une confirmation manuelle de position. `$H` est refusé pour le profil ALE sans fins de course. Aucun de ces textes ne peut sortir du transport virtuel en P3.
+Les jogs utilisent `$J=G91 G21 …` dans les deux modes. En réel, diagnostic GRBL 1.1, armement et sérialisation sont obligatoires. Les origines utilisent G92 sans EEPROM. Le retour origine réel et `$H` sont désactivés pour la machine sans fins de course.
 
 ## Diagnostic P4 prévu, non implémenté
 
@@ -46,7 +46,7 @@ L’interruption logicielle demande d’abord un hold virtuel puis abandonne les
 
 ## Écritures persistantes
 
-Le contrôleur virtuel refuse `$n=…`, `$RST`, `$Nn=…` et G10. L’application ne possède aucune fonction d’écriture EEPROM. Une future phase réelle devra appliquer un filtre sémantique avant le transport, mais P3 ne peut servir de preuve de son efficacité matérielle.
+Le contrôleur virtuel refuse `$n=…`, `$RST`, `$Nn=…` et G10. L’interface réelle n’expose aucune fonction d’écriture EEPROM. Le diagnostic réel utilise une liste blanche fermée ; les commandes de mouvement sont construites par des méthodes typées, jamais par une console libre.
 
 ## Ce que le simulateur ne prouve pas
 

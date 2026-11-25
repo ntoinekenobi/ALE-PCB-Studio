@@ -10,7 +10,14 @@ import type { ManufacturingSetup } from "../project/model";
 import { loadMachineProfiles, saveMachineProfiles } from "../project/storage";
 import { GrblSession, type GrblSnapshot } from "../grbl/session";
 import { VirtualGrblTransport } from "../grbl/virtual";
+import { WebSerialTransport, webSerialAvailable } from "../grbl/web-serial";
+import type { GrblTransport } from "../grbl/transport";
 import {
+  diagnosticReportText,
+  type GrblDiagnosticReport,
+} from "../grbl/diagnostic";
+import {
+  repeatabilityStats,
   validateProbeSettings,
   type ProbeSettings,
 } from "../probe/planning";
@@ -30,12 +37,20 @@ interface Props {
 const emptySnapshot: GrblSnapshot = {
   state: "Disconnected",
   connected: false,
+  transportKind: "virtual",
+  firmware: null,
+  firmwareCompatible: false,
   mpos: { x: 0, y: 0, z: 0 },
   wpos: { x: 0, y: 0, z: 0 },
+  probeActive: null,
+  lastProbe: null,
   bufferUsed: 0,
   bufferSize: 128,
   bufferIndicative: true,
   positionConfirmed: false,
+  realMotionArmed: false,
+  commandInFlight: false,
+  diagnosticCompleted: false,
   completed: 0,
   total: 0,
   progress: 0,
@@ -95,6 +110,8 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
     [selected, setSelected] = useState(0),
     [profiles, setProfiles] = useState<MachineProfile[]>([cloneAleProfile(), cloneGenericProfile()]),
     [profile, setProfile] = useState<MachineProfile>(cloneAleProfile()),
+    [machineMode, setMachineMode] = useState<"virtual" | "real">("virtual"),
+    [baudRate, setBaudRate] = useState(115200),
     [snapshot, setSnapshot] = useState(emptySnapshot),
     [stateIndex, setStateIndex] = useState(0),
     [playing, setPlaying] = useState(false),
@@ -105,6 +122,14 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
     [customJogStep, setCustomJogStep] = useState(0.5),
     [jogFeed, setJogFeed] = useState(100),
     [returnClearance, setReturnClearance] = useState(5),
+    [diagnosticConfirmed, setDiagnosticConfirmed] = useState(false),
+    [diagnostic, setDiagnostic] = useState<GrblDiagnosticReport | null>(null),
+    [realSafetyConfirmed, setRealSafetyConfirmed] = useState(false),
+    [spindleStopped, setSpindleStopped] = useState(false),
+    [directCopperConfirmed, setDirectCopperConfirmed] = useState(false),
+    [repeatCount, setRepeatCount] = useState(3),
+    [probeMeasurements, setProbeMeasurements] = useState<number[]>([]),
+    [commissioningStep, setCommissioningStep] = useState(1),
     [probeSettings, setProbeSettings] = useState<ProbeSettings>({
       mode: "plate",
       plateThickness: 0.8,
@@ -115,7 +140,7 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
       secondFeed: 10,
     }),
     [message, setMessage] = useState("");
-  const transportRef = useRef<VirtualGrblTransport | null>(null),
+  const transportRef = useRef<GrblTransport | null>(null),
     sessionRef = useRef<GrblSession | null>(null);
   const program = programs[selected];
   const report = useMemo(
@@ -143,7 +168,9 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
   }, []);
 
   useEffect(() => {
-    const transport = new VirtualGrblTransport({ responseDelayMs: 12, fragmentSize: 9 }),
+    const transport = machineMode === "virtual"
+        ? new VirtualGrblTransport({ responseDelayMs: 12, fragmentSize: 9 })
+        : new WebSerialTransport({ baudRate }),
       session = new GrblSession(transport, profile),
       unsubscribe = session.subscribe(setSnapshot);
     transportRef.current = transport;
@@ -153,7 +180,7 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
       session.dispose();
       void transport.disconnect("Fermeture de l’espace Machine");
     };
-  }, [profile.id, profile.rxBuffer]);
+  }, [profile.id, profile.rxBuffer, machineMode, baudRate]);
 
   useEffect(() => {
     if (!playing || !report?.states.length) return;
@@ -215,14 +242,57 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
   };
   const active = report?.states[stateIndex];
   const jogStep = jogStepPreset === "custom" ? customJogStep : Number(jogStepPreset);
+  const realMode = machineMode === "real";
+  const repeatability = probeMeasurements.length >= 2 ? repeatabilityStats(probeMeasurements) : null;
+  const download = (name: string, content: string, type: string) => {
+    const url = URL.createObjectURL(new Blob([content], { type })), anchor = document.createElement("a");
+    anchor.href = url; anchor.download = name; anchor.click(); URL.revokeObjectURL(url);
+  };
+  const runDiagnostic = () => run(async () => {
+    if (!diagnosticConfirmed) throw new Error("Confirmer explicitement le diagnostic en lecture seule");
+    const result = await sessionRef.current!.runReadOnlyDiagnostic();
+    setDiagnostic(result);
+    setMessage("Diagnostic en lecture seule terminé. Aucune valeur EEPROM modifiée.");
+  });
+  const applyDiagnosticToProfile = () => {
+    if (!diagnostic) return;
+    const { maxRates, accelerations, spindle } = diagnostic.derived;
+    setProfile((current) => ({
+      ...current,
+      firmware: diagnostic.firmware,
+      baudRate,
+      maxFeedXY: maxRates.x !== null && maxRates.y !== null ? Math.min(maxRates.x, maxRates.y) : null,
+      maxFeedZ: maxRates.z,
+      acceleration: [accelerations.x, accelerations.y, accelerations.z].every((value) => value !== null)
+        ? Math.min(accelerations.x!, accelerations.y!, accelerations.z!) : null,
+      maxSpindle: spindle.max,
+      updatedAt: new Date().toISOString(),
+    }));
+    setMessage("Paramètres contrôleur copiés dans le profil sans convertir les courses configurées en limites physiques. Enregistrez le profil pour les persister.");
+  };
+  const runProbe = (count = 1) => run(async () => {
+    validateProbeSettings(probeSettings);
+    const values: number[] = [];
+    for (let index = 0; index < count; index++) {
+      const results = await sessionRef.current!.probeZ({
+        ...probeSettings,
+        spindleStoppedConfirmed: spindleStopped,
+        directCopperExperimentalConfirmed: directCopperConfirmed,
+      });
+      const contact = results.at(-1);
+      if (contact) values.push(contact.z - probeSettings.plateThickness);
+    }
+    setProbeMeasurements(values);
+    setMessage(`${values.length} mesure(s) de palpage terminée(s). Retirer les pinces avant toute utilisation de la broche.`);
+  });
 
   return (
     <section className="machine-workspace">
       <header className="machine-header">
         <div>
-          <span className="virtual-machine-badge">MACHINE VIRTUELLE</span>
-          <h2>Qualification G-Code et contrôleur GRBL simulé</h2>
-          <p>Aucun port série réel n’existe dans cette phase.</p>
+          <span className={realMode ? "real-machine-badge" : "virtual-machine-badge"}>{realMode ? "MACHINE RÉELLE · P4" : "MACHINE VIRTUELLE"}</span>
+          <h2>{realMode ? "Pilotage manuel sécurisé de la CNC 3018" : "Qualification G-Code et contrôleur GRBL simulé"}</h2>
+          <p>{realMode ? "Aucun programme d’usinage ni démarrage de broche n’est autorisé. Gardez l’accès à la coupure physique." : "Simulation complète sans port série ni mouvement physique."}</p>
         </div>
         <button onClick={onClose}>Retour à l’atelier</button>
       </header>
@@ -280,36 +350,66 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
 
         <aside className="machine-controller">
           <div className="controller-title"><h3>Contrôleur GRBL</h3><span className={`controller-state ${snapshot.state.toLowerCase()}`}>{snapshot.state}</span></div>
-          <p className="virtual-only">TRANSPORT VIRTUEL UNIQUEMENT</p>
+          <label>Mode machine<select aria-label="Mode machine" value={machineMode} disabled={snapshot.connected} onChange={(event)=>setMachineMode(event.target.value as "virtual"|"real")}><option value="virtual">Machine virtuelle</option><option value="real">Machine réelle · Web Serial</option></select></label>
+          {realMode && <label>Débit série<input aria-label="Débit série USB" type="number" min="1200" max="2000000" value={baudRate} disabled={snapshot.connected} onChange={(event)=>setBaudRate(event.target.valueAsNumber)} /></label>}
+          <p className={realMode ? "real-only" : "virtual-only"}>{realMode ? (webSerialAvailable() ? "WEB SERIAL DISPONIBLE · AUCUNE COMMANDE AUTOMATIQUE" : "WEB SERIAL INDISPONIBLE DANS CE NAVIGATEUR") : "TRANSPORT VIRTUEL · AUCUN MATÉRIEL"}</p>
           <div className="controller-actions">
-            <button onClick={() => void run(() => sessionRef.current!.connect())} disabled={snapshot.connected}>Connecter</button>
+            <button onClick={() => void run(() => sessionRef.current!.connect())} disabled={snapshot.connected || (realMode&&!webSerialAvailable())}>{realMode ? "Connecter USB" : "Connecter le simulateur"}</button>
             <button onClick={() => void run(() => sessionRef.current!.disconnect())} disabled={!snapshot.connected}>Déconnecter</button>
-            <button onClick={() => void run(async()=>{if(!program||!report||report.errors.length)throw new Error("Programme absent ou bloqué");sessionRef.current!.load(program.text);await sessionRef.current!.start()})} disabled={!snapshot.connected || !report || !!report.errors.length}>Exécuter virtuellement</button>
-            <button onClick={() => void run(() => sessionRef.current!.pause())}>Pause !</button>
-            <button onClick={() => void run(() => sessionRef.current!.resume())}>Reprise ~</button>
-            <button onClick={() => void run(() => sessionRef.current!.interrupt())}>Interrompre</button>
-            <button onClick={() => void run(() => sessionRef.current!.reset())}>Reset virtuel</button>
+            {!realMode && <button onClick={() => void run(async()=>{if(!program||!report||report.errors.length)throw new Error("Programme absent ou bloqué");sessionRef.current!.load(program.text);await sessionRef.current!.start()})} disabled={!snapshot.connected || !report || !!report.errors.length}>Exécuter virtuellement</button>}
+            <button onClick={() => void run(() => sessionRef.current!.pause())} disabled={!snapshot.connected}>Pause logicielle !</button>
+            {!realMode && <button onClick={() => void run(() => sessionRef.current!.resume())}>Reprise ~</button>}
+            <button onClick={() => void run(() => sessionRef.current!.interrupt())} disabled={!snapshot.connected}>Interrompre logiciellement</button>
+            <button onClick={() => {if(window.confirm("Envoyer le reset logiciel Ctrl-X ? Les références seront invalidées."))void run(()=>sessionRef.current!.reset())}} disabled={!snapshot.connected}>Reset logiciel…</button>
           </div>
-          <div className="controller-progress"><span>{snapshot.completed}/{snapshot.total} lignes</span><progress max={1} value={snapshot.progress} /><span>Buffer {snapshot.bufferIndicative ? "virtuel " : ""}{snapshot.bufferUsed}/{snapshot.bufferSize} octets</span></div>
+          {!realMode && <div className="controller-progress"><span>{snapshot.completed}/{snapshot.total} lignes</span><progress max={1} value={snapshot.progress} /><span>Buffer {snapshot.bufferIndicative ? "virtuel " : ""}{snapshot.bufferUsed}/{snapshot.bufferSize} octets</span></div>}
+          {realMode && <section className="diagnostic-panel"><h3>Diagnostic initial</h3><label><input type="checkbox" checked={diagnosticConfirmed} onChange={(event)=>setDiagnosticConfirmed(event.target.checked)} /> J’autorise uniquement $I, $$, $G, $#, $N et ?</label><button disabled={!snapshot.connected||!diagnosticConfirmed||snapshot.commandInFlight} onClick={()=>void runDiagnostic()}>Lire le diagnostic</button>{diagnostic&&<>
+            <p>Firmware : <b>{diagnostic.firmware??"non identifié"}</b></p>
+            <p>Pas/mm : X {diagnostic.derived.stepsPerMm.x??"?"} · Y {diagnostic.derived.stepsPerMm.y??"?"} · Z {diagnostic.derived.stepsPerMm.z??"?"}</p>
+            <p>Vitesses max : X {diagnostic.derived.maxRates.x??"?"} · Y {diagnostic.derived.maxRates.y??"?"} · Z {diagnostic.derived.maxRates.z??"?"} mm/min</p>
+            <p>Accélérations : X {diagnostic.derived.accelerations.x??"?"} · Y {diagnostic.derived.accelerations.y??"?"} · Z {diagnostic.derived.accelerations.z??"?"} mm/s²</p>
+            <p>Courses configurées : X {diagnostic.derived.configuredTravel.x??"?"} · Y {diagnostic.derived.configuredTravel.y??"?"} · Z {diagnostic.derived.configuredTravel.z??"?"} mm — non vérifiées physiquement</p>
+            <p>Broche configurée : {diagnostic.derived.spindle.min??"?"}–{diagnostic.derived.spindle.max??"?"} · limites soft {String(diagnostic.derived.softLimits??"?")} · hard {String(diagnostic.derived.hardLimits??"?")} · homing {String(diagnostic.derived.homing??"?")} · PROBE inversée {String(diagnostic.derived.probePinInverted??"?")}</p>
+            <button onClick={applyDiagnosticToProfile}>Copier les paramètres contrôleur dans le profil</button>
+            <button onClick={()=>download("ale-grbl-diagnostic.json",JSON.stringify(diagnostic,null,2),"application/json")}>Exporter JSON</button><button onClick={()=>download("ale-grbl-diagnostic.txt",diagnosticReportText(diagnostic),"text/plain")}>Exporter texte</button>
+          </>}</section>}
           <div className="coordinate-grid"><span>MPos X {snapshot.mpos.x.toFixed(3)}</span><span>Y {snapshot.mpos.y.toFixed(3)}</span><span>Z {snapshot.mpos.z.toFixed(3)}</span><span>WPos X {snapshot.wpos.x.toFixed(3)}</span><span>Y {snapshot.wpos.y.toFixed(3)}</span><span>Z {snapshot.wpos.z.toFixed(3)}</span></div>
-          <p className={snapshot.positionConfirmed?"position-confirmed":"position-uncertain"}>{snapshot.positionConfirmed?"Position confirmée manuellement pour cette simulation":"Position machine non confirmée — sans homing, elle n’est pas fiable après connexion ou reset"}</p>
+          <p className={snapshot.positionConfirmed?"position-confirmed":"position-uncertain"}>{snapshot.positionConfirmed?"Espace et références confirmés pour cette session":"Position non fiable — aucun homing, références invalides après connexion ou reset"}</p>
+          {realMode && <div className="arming-panel"><label><input type="checkbox" checked={realSafetyConfirmed} onChange={(event)=>setRealSafetyConfirmed(event.target.checked)} /> Broche arrêtée, zone libre, main sur la coupure physique</label>{snapshot.realMotionArmed?<button onClick={()=>sessionRef.current!.disarmRealMotion()}>Désarmer les mouvements</button>:<button disabled={!snapshot.connected||!diagnostic||!realSafetyConfirmed||snapshot.commandInFlight} onClick={()=>void run(async()=>sessionRef.current!.armRealMotion(realSafetyConfirmed))}>Armer les mouvements réels</button>}<strong>{snapshot.realMotionArmed?"MOUVEMENTS RÉELS ARMÉS":"MOUVEMENTS RÉELS BLOQUÉS"}</strong></div>}
           <div className="jog-panel">
-            <h3>Déplacements simulés</h3>
+            <h3>{realMode ? "Déplacements manuels réels" : "Déplacements simulés"}</h3>
             <label>Pas
-              <select aria-label="Pas de déplacement simulé" value={jogStepPreset} onChange={(event)=>setJogStepPreset(event.target.value)}>
+              <select aria-label="Pas de déplacement" value={jogStepPreset} onChange={(event)=>setJogStepPreset(event.target.value)}>
                 {[0.01,0.1,1,10].map(value=><option value={String(value)} key={value}>{value} mm</option>)}
                 <option value="custom">Personnalisé</option>
               </select>
             </label>
             {jogStepPreset==="custom"&&<label>Pas personnalisé<input aria-label="Pas personnalisé" type="number" min="0.001" max="100" step="0.001" value={customJogStep} onChange={(event)=>setCustomJogStep(event.target.valueAsNumber)} /></label>}
-            <label>Vitesse de jog<input aria-label="Vitesse de déplacement simulé" type="number" min="1" max="10000" value={jogFeed} onChange={(event)=>setJogFeed(event.target.valueAsNumber)} /></label>
-            {(["X","Y","Z"] as const).map(axis=><div key={axis}><span>{axis}</span><button onClick={()=>void run(()=>sessionRef.current!.jog(axis,-jogStep,jogFeed))}>−{jogStep}</button><button onClick={()=>void run(()=>sessionRef.current!.jog(axis,jogStep,jogFeed))}>+{jogStep}</button></div>)}
-            <button onClick={()=>void run(()=>sessionRef.current!.cancelJog())}>Annuler le jog virtuel</button>
-            <div className="zero-actions">{(["X","Y","Z"] as const).map(axis=><button key={axis} onClick={()=>void run(()=>sessionRef.current!.setWorkZero([axis]))}>Zéro {axis}</button>)}<button onClick={()=>void run(()=>sessionRef.current!.setWorkZero(["X","Y"]))}>Zéro XY</button></div>
-            <button onClick={()=>void run(async()=>sessionRef.current!.confirmPosition())}>Confirmer position et espace virtuels</button>
+            <label>Vitesse de jog<input aria-label="Vitesse de déplacement" type="number" min="1" max="10000" value={jogFeed} onChange={(event)=>setJogFeed(event.target.valueAsNumber)} /></label>
+            {(["X","Y","Z"] as const).map(axis=><div key={axis}><span>{axis}</span><button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)} onClick={()=>void run(()=>sessionRef.current!.jog(axis,-jogStep,jogFeed))}>−{jogStep}</button><button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)} onClick={()=>void run(()=>sessionRef.current!.jog(axis,jogStep,jogFeed))}>+{jogStep}</button></div>)}
+            <button disabled={!snapshot.connected} onClick={()=>void run(()=>sessionRef.current!.cancelJog())}>Annuler le jog</button>
+            <div className="zero-actions">{(["X","Y","Z"] as const).map(axis=><button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)} key={axis} onClick={()=>void run(()=>sessionRef.current!.setWorkZero([axis]))}>Zéro {axis}</button>)}<button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)} onClick={()=>void run(()=>sessionRef.current!.setWorkZero(["X","Y"]))}>Zéro XY</button></div>
+            {!realMode&&<button onClick={()=>void run(async()=>sessionRef.current!.confirmPosition())}>Confirmer position et espace virtuels</button>}
             <label>Dégagement retour origine<input aria-label="Dégagement retour origine" type="number" min="0.1" max="100" value={returnClearance} onChange={(event)=>setReturnClearance(event.target.valueAsNumber)} /></label>
-            <button onClick={()=>void run(()=>sessionRef.current!.returnToWorkOrigin(returnClearance))}>Retour XY0 après dégagement Z</button>
+            <button disabled={realMode} onClick={()=>void run(()=>sessionRef.current!.returnToWorkOrigin(returnClearance))}>{realMode?"Retour origine désactivé en P4":"Retour XY0 après dégagement Z"}</button>
           </div>
+          {realMode && <section className="commissioning-wizard" aria-label="Assistant de première mise en service">
+            <h3>Première mise en service · étape {commissioningStep}/9</h3>
+            <ol>{[
+              "Connexion USB et diagnostic en lecture seule",
+              "Espace libre confirmé et broche arrêtée",
+              "Essai X unitaire de faible amplitude",
+              "Essai Y unitaire de faible amplitude",
+              "Essai Z unitaire de faible amplitude",
+              "Définition manuelle du zéro XY",
+              "Test électrique de l’entrée PROBE",
+              "Palpage avec plaque de 0,80 mm",
+              "Palpage cuivre direct expérimental",
+            ].map((label,index)=><li className={index+1===commissioningStep?"active":index+1<commissioningStep?"done":""} key={label}>{label}</li>)}</ol>
+            <p>Aucune action n’est enchaînée : effectuez l’action avec les commandes dédiées, puis confirmez son résultat.</p>
+            <button disabled={commissioningStep===9} onClick={()=>{if(window.confirm("Confirmez-vous avoir effectué et vérifié cette étape manuellement ?"))setCommissioningStep(step=>Math.min(9,step+1))}}>Je confirme l’étape manuellement</button>
+            <button disabled={commissioningStep===1} onClick={()=>setCommissioningStep(step=>Math.max(1,step-1))}>Revenir à l’étape précédente</button>
+          </section>}
           <h3>Profil machine</h3>
           <select aria-label="Profil machine" value={profile.id} onChange={(event)=>{const value=profiles.find(item=>item.id===event.target.value);if(value)setProfile(value)}}>{profiles.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>
           <p className="indicative-warning">Les champs vides sont non confirmés. Aucune valeur commerciale 3018 n’est utilisée comme mesure réelle.</p>
@@ -325,8 +425,8 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
           <button onClick={()=>{const copy={...structuredClone(profile),id:`machine-${crypto.randomUUID()}`,name:`${profile.name} · copie`,updatedAt:new Date().toISOString()};setProfiles(current=>[...current,copy]);setProfile(copy)}}>Dupliquer le profil</button>
           <button onClick={()=>void run(async()=>{const valid=validateMachineProfile(profile),next=profiles.some(item=>item.id===valid.id)?profiles.map(item=>item.id===valid.id?valid:item):[...profiles,valid];await saveMachineProfiles(next);setProfiles(next);setMessage("Profil machine enregistré localement.")})}>Enregistrer le profil</button>
           <section className="probe-preparation" aria-label="Préparation du palpage">
-            <h3>Palpage · préparation synthétique</h3>
-            <p className="virtual-only">AUCUN G38.2 · AUCUN MOUVEMENT RÉEL</p>
+            <h3>{realMode?"Palpage Z simple · P4C":"Palpage · préparation synthétique"}</h3>
+            <p className={realMode?"real-only":"virtual-only"}>{realMode?"G38.2 APRÈS ARMEMENT ET CONFIRMATIONS · BROCHE INTERDITE":"AUCUN G38.2 · AUCUN MOUVEMENT RÉEL"}</p>
             <label>Mode<select aria-label="Mode de palpage préparé" value={probeSettings.mode} onChange={(event)=>setProbeSettings(current=>({...current,mode:event.target.value as ProbeSettings["mode"],plateThickness:event.target.value==="direct-copper"?0:profile.probePlateThickness??0.8}))}><option value="plate">Plaque métallique</option><option value="direct-copper">Cuivre direct · à qualifier</option></select></label>
             <label>Épaisseur de contact<input aria-label="Épaisseur de contact" type="number" min="0" max="20" step="0.01" value={probeSettings.plateThickness} disabled={probeSettings.mode==="direct-copper"} onChange={(event)=>setProbeSettings(current=>({...current,plateThickness:event.target.valueAsNumber}))} /></label>
             <label>Vitesse de recherche<input aria-label="Vitesse de recherche de palpage" type="number" value={probeSettings.searchFeed} onChange={(event)=>setProbeSettings(current=>({...current,searchFeed:event.target.valueAsNumber}))} /></label>
@@ -334,11 +434,21 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
             <label>Hauteur de dégagement<input aria-label="Hauteur de dégagement de palpage" type="number" value={probeSettings.retractHeight} onChange={(event)=>setProbeSettings(current=>({...current,retractHeight:event.target.valueAsNumber}))} /></label>
             <label><input type="checkbox" checked={probeSettings.doubleProbe} onChange={(event)=>setProbeSettings(current=>({...current,doubleProbe:event.target.checked}))} /> Double palpage préparé</label>
             <label>Vitesse second palpage<input aria-label="Vitesse du second palpage" type="number" value={probeSettings.secondFeed} onChange={(event)=>setProbeSettings(current=>({...current,secondFeed:event.target.valueAsNumber}))} /></label>
-            <button onClick={()=>void run(async()=>{validateProbeSettings(probeSettings);setMessage("Paramètres de palpage synthétiques cohérents. Sonde non testée matériellement.")})}>Valider les paramètres synthétiques</button>
-            <div className="probe-statuses"><span>Sonde non testée</span><span>Cuivre direct : à qualifier</span><span>Auto-Level : à qualifier</span><span>Carte de hauteur : absente</span></div>
+            {!realMode&&<button onClick={()=>void run(async()=>{validateProbeSettings(probeSettings);setMessage("Paramètres de palpage synthétiques cohérents. Sonde non testée matériellement.")})}>Valider les paramètres synthétiques</button>}
+            {realMode&&<>
+              <label><input type="checkbox" checked={spindleStopped} onChange={(event)=>setSpindleStopped(event.target.checked)} /> Je confirme que la broche est arrêtée et débranchée si possible</label>
+              {probeSettings.mode==="direct-copper"&&<label><input type="checkbox" checked={directCopperConfirmed} onChange={(event)=>setDirectCopperConfirmed(event.target.checked)} /> J’accepte le mode cuivre direct expérimental</label>}
+              <button disabled={!snapshot.connected||snapshot.commandInFlight} onClick={()=>void run(async()=>{const active=await sessionRef.current!.testProbeContact();setMessage(active?"Entrée PROBE ACTIVE — relâcher le contact avant tout palpage.":"Entrée PROBE inactive. Touchez plaque et outil pour vérifier l’état actif, puis relâchez.")})}>Lire l’état PROBE</button>
+              <button disabled={!snapshot.realMotionArmed||!spindleStopped||snapshot.commandInFlight} onClick={()=>void runProbe(1)}>Lancer un palpage confirmé</button>
+              <label>Mesures répétées<input aria-label="Nombre de mesures répétées" type="number" min="2" max="20" value={repeatCount} onChange={(event)=>setRepeatCount(event.target.valueAsNumber)} /></label>
+              <button disabled={!snapshot.realMotionArmed||!spindleStopped||snapshot.commandInFlight} onClick={()=>void runProbe(repeatCount)}>Mesurer la répétabilité au même point</button>
+              {repeatability&&<div className="repeatability-results"><span>Mesures : {probeMeasurements.map(value=>value.toFixed(4)).join(" · ")} mm</span><span>Min {repeatability.min.toFixed(4)} · max {repeatability.max.toFixed(4)}</span><span>Moyenne {repeatability.mean.toFixed(4)} · σ {repeatability.standardDeviation.toFixed(4)}</span><span>Écart maximal {repeatability.maxSpread.toFixed(4)} mm</span></div>}
+              <p className="emergency-warning">Après le palpage : retirer obligatoirement les deux pinces crocodiles avant toute future utilisation de la broche.</p>
+            </>}
+            <div className="probe-statuses"><span>Entrée PROBE : {snapshot.probeActive===null?"non lue":snapshot.probeActive?"ACTIVE":"inactive"}</span><span>Cuivre direct : expérimental</span><span>Auto-Level : réservé à P5</span><span>Carte multipoint : interdite en P4</span></div>
           </section>
-          <h3>Console virtuelle</h3>
-          <div className="grbl-console" role="log" aria-label="Console GRBL virtuelle">{snapshot.log.map(entry=><div key={entry.id}><span>{entry.direction}</span> {entry.text}</div>)}</div>
+          <h3>Console {realMode?"GRBL réelle":"virtuelle"}</h3>
+          <div className="grbl-console" role="log" aria-label={realMode?"Console GRBL réelle":"Console GRBL virtuelle"}>{snapshot.log.map(entry=><div key={entry.id}><span>{entry.direction}</span> {entry.text}</div>)}</div>
           {message && <p className="machine-message" role="alert">{message}</p>}
           <p className="emergency-warning">Pause et interruption logicielles ne sont jamais un arrêt d’urgence physique.</p>
         </aside>

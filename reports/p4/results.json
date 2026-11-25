@@ -1,0 +1,39 @@
+{
+  "phase": "P4",
+  "date": "2026-11-25",
+  "executedAt": "2026-11-25T14:06:20.489Z",
+  "baselineCommit": "e48c8a60f7c8c05fc40df68e49fa4d72a10a6844",
+  "baselineTag": "alp-p3-validated",
+  "environment": {
+    "node": "v24.14.0",
+    "os": "darwin",
+    "architecture": "arm64",
+    "cpu": "Apple M6"
+  },
+  "dependenciesUnchanged": true,
+  "lockfileUnchanged": true,
+  "vendorFilesUnchanged": true,
+  "physicalSerialAccessByCodex": false,
+  "hardwareValidated": false,
+  "manufacturingProgramExecutionEnabled": false,
+  "spindleControlEnabled": false,
+  "autoLevelEnabled": false,
+  "tests": {
+    "unitPassed": 104,
+    "browserProductionPassed": 27,
+    "browserDevelopmentPassed": 27
+  },
+  "protections": [
+    "no-command-on-connect",
+    "read-only-diagnostic",
+    "grbl-1.1-before-arm",
+    "explicit-real-motion-arm",
+    "single-command-in-flight",
+    "no-homing",
+    "no-eeprom-write",
+    "no-real-program",
+    "no-spindle",
+    "probe-m5-and-prb-check",
+    "disarm-on-reset-alarm-disconnect"
+  ]
+}

@@ -1,6 +1,6 @@
 # Sécurité CNC et règles de fonctionnement
 
-> Mise à jour P3, 25/11/2026 : l’analyse du G-Code et le protocole GRBL sont exercés uniquement contre un contrôleur virtuel. Aucun port série réel n’existe dans l’application. Résultats et limites : [P3_VALIDATION_REPORT.md](P3_VALIDATION_REPORT.md) et [GRBL_PROTOCOL.md](GRBL_PROTOCOL.md).
+> Mise à jour P4, 25/11/2026 : Web Serial, jogs et palpage ponctuel sont implémentés, mais testés uniquement avec des ports simulés. Codex n’a connecté aucune CNC réelle. Résultats et procédure : [P4_VALIDATION_REPORT.md](P4_VALIDATION_REPORT.md) et [FIRST_CONNECTION_GUIDE.md](FIRST_CONNECTION_GUIDE.md).
 
 
 24 novembre 2026 — exigences de conception et protocole de qualification futur. **Aucune étape matérielle ci-dessous n’a été exécutée en phase 0.** Les commandes citées servent à spécifier le logiciel ; ce document n’est pas un programme à envoyer à la CNC.
@@ -110,8 +110,12 @@ Conserver journaux TX/RX horodatés, version du profil, état de référence et 
 
 Les critères détaillés et scénarios de panne sont dans [TEST_PLAN.md](TEST_PLAN.md). Une case « simulation réussie » n’autorise jamais de cocher « essai matériel réussi ».
 
-## 9. État des invariants après P3
+## 9. État des invariants après P4 logiciel
 
-SAFE-01, SAFE-04, SAFE-05, SAFE-07, SAFE-09 et SAFE-10 disposent désormais de preuves logicielles sur le chemin virtuel : frontière de transport, refus des écritures persistantes connues, analyse bloquante, limites finales, états distincts et absence de reprise automatique. Ces preuves ne qualifient pas le filtre d’un futur transport réel, le comportement physique de la broche ou l’arrêt d’un mouvement déjà mis en file par GRBL.
+SAFE-01, SAFE-04, SAFE-05, SAFE-07, SAFE-09 et SAFE-10 disposent de preuves logicielles sur les chemins virtuel et Web Serial mocké : transport isolé, aucune commande automatique à l’ouverture, diagnostic en lecture seule, blocage des programmes réels, états distincts, sérialisation des jogs et absence de reprise automatique. Ces preuves ne qualifient pas le contrôleur physique, le câblage ou l’arrêt d’un mouvement déjà accepté par GRBL.
 
-Le bouton pause virtuel, l’interruption et le reset restent accompagnés d’un avertissement : aucun n’est un arrêt d’urgence. P4 ne doit pas être commencé avant validation explicite de P3 ; tout accès matériel demande une autorisation encore distincte.
+Pause, annulation de jog, interruption, fermeture du navigateur et reset restent accompagnés d’un avertissement : aucun n’est un arrêt d’urgence. Sans fins de course, `$H` est absent et les positions absolues sont invalidées après connexion, bannière, alarme, reset ou déconnexion. Aucun `$X` automatique n’est envoyé.
+
+Le palpage P4 impose M5 relu dans `$G`, entrée PROBE inactive avant descente, `[PRB:…:1]`, remontée et entrée inactive avant `G92 Z…`. Un défaut ne modifie pas l’origine Z. La plaque vaut 0,80 mm ; le cuivre direct 0 mm reste expérimental. Les pinces doivent être retirées avant toute future broche.
+
+La qualification physique incombe à l’utilisateur selon [FIRST_CONNECTION_GUIDE.md](FIRST_CONNECTION_GUIDE.md). P5 et l’Auto-Level restent interdits.

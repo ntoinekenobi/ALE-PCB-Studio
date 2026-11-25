@@ -1,4 +1,4 @@
-# Profils machine — P3 complétée
+# Profils machine — P4
 
 Les profils machine sont modifiables et persistés dans IndexedDB, séparément des projets et des outils. Ils servent uniquement à analyser et simuler ; aucune valeur n’est écrite vers un contrôleur.
 
@@ -35,4 +35,4 @@ Les limites Z par défaut autorisent -45 à +50 mm pour ne pas confondre course 
 
 ## Diagnostic P4 futur, en lecture seule
 
-Après autorisation spécifique de la première connexion, lire `$I`, `$$`, `$G`, `$#`, `$N` et `?`, puis consigner firmware, paramètres, courses configurées, modes, références et plateforme dans **ALE CNC 3018**. L’ouverture du port pouvant provoquer un reset, cette procédure reste hors P3. Ne jamais modifier automatiquement l’EEPROM pour faire correspondre la machine au profil.
+P4 lit `$I`, `$$`, `$G`, `$#`, `$N` et `?` après confirmation et produit un rapport séparé. Les courses `$130`–`$132` restent « configurées, non vérifiées physiquement » et ne deviennent pas automatiquement des limites sûres du profil. L’ouverture pouvant provoquer un reset, références et armement sont invalidés. Ne jamais modifier l’EEPROM pour faire correspondre la machine au profil.

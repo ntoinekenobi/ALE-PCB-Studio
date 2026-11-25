@@ -86,7 +86,7 @@ ALP_BROWSER_CHANNEL=chrome ALP_DEV_SERVER=1 npm run test:e2e
 
 Sous PowerShell, définir les variables séparément, par exemple `$env:ALP_BROWSER_CHANNEL = "chrome"`, puis `npm run qualify`. Windows reste une plateforme cible non exécutée dans ce rapport.
 
-**Résultats : 122 tests logiciels, 30 scénarios navigateur en production et 30 en développement.** Les tests P5/P6 cartographient le cuivre et exécutent un parcours à vide compensé avec un port série simulé ; aucune CNC réelle n’a été contactée par Codex. Les cinq G-Code historiques sont comparés à leurs SHA-256. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé.
+**Résultats : 124 tests logiciels, 31 scénarios navigateur en production et 31 en développement.** Le scénario supplémentaire importe un Gerber cuivre seul, applique T01 par défaut et vérifie l’invalidation après changement d’outil ou de paramètre. Les tests P5/P6 cartographient le cuivre et exécutent un parcours à vide compensé avec un port série simulé ; aucune CNC réelle n’a été contactée par Codex. Les cinq G-Code historiques sont comparés à leurs SHA-256. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé.
 
 Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) reste accessible, avec ses six scénarios conservés. Son placement de qualification à +5 mm est explicitement indiqué dans cette ancienne interface ; l’atelier P1 utilise le repère source.
 

@@ -17,11 +17,14 @@ import {
 import {
   CNCFRAISES_T01_ID,
   CNCFRAISES_T02_ID,
+  applyToolProfile,
   cncFraisesTools,
   createOperation,
+  isToolCompatibleWithOperation,
   mergeCncFraisesTools,
   newProject,
   operationFingerprint,
+  projectPhysicalFingerprint,
   seedTools,
   type Layer,
 } from "../../src/project/model";
@@ -427,6 +430,46 @@ describe("Projets et outils portables", () => {
     const effective = t01.tipDiameter + 2 * operation.params.depth * Math.tan(t01.angle * Math.PI / 360);
     expect(effective).toBeCloseTo(0.1321539, 7);
     expect(t01).toMatchObject({ autoLevelSpacing: 5, directCopperProbe: true, flutes: 1, shankDiameter: 3.175, fluteLength: 6, overallLength: 38 });
+  });
+  it("filtre les outils par opération et applique leurs paramètres enregistrés", () => {
+    const p = project();
+    const isolation = p.operations[0];
+    const t01 = p.tools.find((tool) => tool.id === CNCFRAISES_T01_ID)!;
+    const t02 = p.tools.find((tool) => tool.id === CNCFRAISES_T02_ID)!;
+    const drill = p.tools.find((tool) => tool.kind === "drill")!;
+
+    expect(isToolCompatibleWithOperation(t01, "isolation")).toBe(true);
+    expect(isToolCompatibleWithOperation(t02, "isolation")).toBe(false);
+    expect(isToolCompatibleWithOperation(drill, "isolation")).toBe(false);
+    expect(isToolCompatibleWithOperation(drill, "drill")).toBe(true);
+    expect(isToolCompatibleWithOperation(t02, "cutout")).toBe(true);
+    expect(isToolCompatibleWithOperation(t01, "cutout")).toBe(false);
+
+    const cutout = createOperation(p.layers[2], p.tools, "cutout");
+    const withT02 = applyToolProfile(cutout, t02);
+    expect(withT02.toolId).toBe(CNCFRAISES_T02_ID);
+    expect(withT02.params).toMatchObject({
+      feedXY: t02.feedXY,
+      feedZ: t02.feedZ,
+      spindle: t02.spindle,
+      // T02 n’a pas de profondeur de découpe qualifiée : la valeur de
+      // l’opération reste volontairement inchangée et modifiable.
+      depth: cutout.params.depth,
+    });
+    const withT01 = applyToolProfile(isolation, t01);
+    expect(withT01.params).toMatchObject({
+      depth: 0.06,
+      passes: 1,
+      feedXY: 100,
+      feedZ: 30,
+    });
+  });
+  it("invalide aussi la référence physique quand la géométrie de l’outil change", () => {
+    const p = project();
+    const before = projectPhysicalFingerprint(p);
+    const selected = p.tools.find((tool) => tool.id === p.operations[0].toolId)!;
+    selected.tipDiameter += 0.01;
+    expect(projectPhysicalFingerprint(p)).not.toBe(before);
   });
   it("conserve T02 comme fraise FishTail et jamais comme foret PCB", () => {
     const t02 = cncFraisesTools().find((tool) => tool.id === CNCFRAISES_T02_ID)!;

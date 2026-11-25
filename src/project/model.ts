@@ -375,6 +375,32 @@ export function seedTools(): ToolProfile[] {
     },
   ];
 }
+
+export function isToolCompatibleWithOperation(tool: ToolProfile, kind: OperationKind) {
+  // Le moteur d’isolation P6 est qualifié uniquement avec les pointes V.
+  // Une fraise cylindrique ne sera proposée ici que lorsqu’un parcours CAM
+  // d’isolation dédié aura lui-même été qualifié.
+  if (kind === "isolation") return tool.kind === "vbit";
+  if (kind === "drill") return tool.kind === "drill";
+  return tool.kind === "endmill";
+}
+
+export function applyToolProfile(operation: Operation, tool: ToolProfile): Operation {
+  return {
+    ...operation,
+    toolId: tool.id,
+    params: {
+      ...operation.params,
+      feedXY: tool.feedXY,
+      feedZ: tool.feedZ,
+      spindle: tool.spindle,
+      ...(tool.presetDepth !== undefined ? { depth: tool.presetDepth } : {}),
+      ...(operation.kind === "isolation" && tool.presetPasses !== undefined
+        ? { passes: tool.presetPasses }
+        : {}),
+    },
+  };
+}
 export function newProject(tools = seedTools()): Project {
   return {
     format: "ALE-PCB",
@@ -404,6 +430,10 @@ export function projectPhysicalFingerprint(project: Project) {
   return hashText(JSON.stringify({
     layers: project.layers.map((layer) => [layer.id, layer.kind, hashText(layer.text)]),
     operations: project.operations,
+    tools: project.operations.map((operation) => {
+      const tool = project.tools.find((candidate) => candidate.id === operation.toolId);
+      return tool && [tool.id, tool.kind, tool.angle, tool.tipDiameter, tool.diameter, tool.feedXY, tool.feedZ, tool.spindle, tool.presetDepth, tool.presetPasses];
+    }),
     manufacturing: project.manufacturing,
   }));
 }

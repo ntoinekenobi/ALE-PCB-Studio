@@ -479,7 +479,7 @@ test("P1 zoom ancré, déplacement, mesure métrique et panneaux redimensionnabl
   );
 });
 
-test("P1 source remplacée invalide le résultat, outils non qualifiés bloqués", async ({
+test("P1 source remplacée invalide le résultat et masque les outils incompatibles", async ({
   page,
 }) => {
   await demo(page);
@@ -504,16 +504,59 @@ test("P1 source remplacée invalide le résultat, outils non qualifiés bloqués
       exact: true,
     }),
   ).toBeEnabled();
-  await page.getByLabel("Outil", { exact: true }).selectOption("endmill1");
-  await page
-    .getByRole("button", { name: "Calculer les trajectoires", exact: true })
-    .click();
-  await expect(page.getByRole("log")).toContainText(
-    "seuls les parcours avec pointe V",
-  );
+  await expect(
+    page
+      .getByLabel("Outil d’usinage", { exact: true })
+      .locator('option[value="endmill1"]'),
+  ).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Exporter le G-Code GRBL", exact: true }),
   ).toBeDisabled();
+});
+
+test("sélectionne T01 sur un Gerber utilisateur importé seul et invalide le calcul", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const gerber = await fs.readFile(fixture("demo-F_Cu.gbr"));
+  await page
+    .getByLabel("Importer Gerber et Excellon", { exact: true })
+    .setInputFiles({
+      name: "Mon-vrai-circuit-F_Cu.gbr",
+      mimeType: "text/plain",
+      buffer: gerber,
+    });
+
+  const toolSelector = page.getByLabel("Outil d’usinage", { exact: true });
+  await expect(toolSelector).toHaveValue("cncfraises-pj1d30evomax");
+  await expect(page.getByTestId("selected-operation-tool")).toContainText(
+    "PJ1D30EVOMAX",
+  );
+  await expect(page.getByTestId("selected-operation-tool")).toContainText(
+    "Référence : PJ1D30EVOMAX",
+  );
+  await expect(page.getByLabel("Angle total", { exact: true })).toHaveValue("30");
+  await expect(
+    page.getByLabel("Diamètre de l’extrémité", { exact: true }),
+  ).toHaveValue("0.1");
+  await expect(page.getByLabel("Profondeur de gravure", { exact: true })).toHaveValue("0.06");
+  await expect(page.getByLabel("Vitesse d’avance", { exact: true })).toHaveValue("100");
+  await expect(page.getByLabel("Vitesse de plongée", { exact: true })).toHaveValue("30");
+
+  await page
+    .getByRole("button", { name: "Calculer les trajectoires", exact: true })
+    .click();
+  await expect(status(page)).toHaveText("Calcul vérifié");
+  await page.getByLabel("Vitesse d’avance", { exact: true }).fill("95");
+  await expect(status(page)).toHaveText("Trajectoires à recalculer");
+  await expect(
+    page.getByRole("button", { name: "Exporter le G-Code GRBL", exact: true }),
+  ).toBeDisabled();
+
+  await expect(
+    toolSelector.locator('option[value="cncfraises-fc2d1004ftevo"]'),
+  ).toHaveCount(0);
+  await expect(toolSelector.locator('option[value^="drill"]')).toHaveCount(0);
 });
 
 test("P1 calcul local sans origines distantes, interface étroite sans débordement", async ({

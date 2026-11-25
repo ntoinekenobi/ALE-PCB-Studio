@@ -15,7 +15,7 @@
 | P5 | Validée par l’utilisateur : cartographie cuivre et G-Code compensé opérationnels |
 | P6 | Streaming réel, broche, parcours à vide et isolation compensée livrés ; première gravure à faire |
 | Moteur et dépendances | 26 fichiers amont, versions et lockfile inchangés ; cinq exports ALP-0B bit à bit identiques |
-| Tests | 122 tests logiciels ; 30 scénarios navigateur en production et 30 en développement |
+| Tests | 124 tests logiciels ; 31 scénarios navigateur en production et 31 en développement |
 | Matériel | P4 et P5 validées par l’utilisateur ; aucun port réel ouvert par Codex ; gravure P6 non encore testée physiquement |
 | Déploiement | Aucun déploiement public ni push |
 | Suite | Parcours à vide puis gravure d’isolation T01 sur coupon P2 ; validation physique requise avant P7 |
@@ -98,7 +98,7 @@ Toute absence de `[PRB:…:1]`, point manquant, extrapolation, changement de XY/
 
 Le streaming USB réel gère le buffer GRBL, `ok`, fin confirmée à `Idle`, pause, reprise et interruption. La broche M3/M5 et le parcours à vide sont disponibles sous confirmations. Le premier jalon physique est volontairement limité à l’isolation compensée T01 ; perçage et découpe réels restent bloqués.
 
-**Qualification logicielle :** 122 tests et 30 scénarios navigateur dans chacun des modes production/développement. **Sortie encore requise :** parcours à vide, rapport matériel, photos et mesures de la gravure ; aucun résultat logiciel seul ne franchit cette porte.
+**Qualification logicielle :** 124 tests et 31 scénarios navigateur dans chacun des modes production/développement, dont l’import autonome d’un Gerber utilisateur et la sélection explicite de l’outil. **Sortie encore requise :** parcours à vide, rapport matériel, photos et mesures de la gravure ; aucun résultat logiciel seul ne franchit cette porte.
 
 ### P7 — Distribution autonome
 

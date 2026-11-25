@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
+  applyToolProfile,
   createOperation,
   DEFAULT_PARAMS,
+  isToolCompatibleWithOperation,
   mergeCncFraisesTools,
   newProject,
   operationFingerprint,
@@ -461,7 +463,17 @@ export default function App() {
       ),
     }));
   }
-  function updateTool(key: "angle" | "tipDiameter", value: number) {
+  function selectTool(toolId: string) {
+    const selectedTool = current.current.tools.find((candidate) => candidate.id === toolId);
+    if (!selectedTool || !op || !isToolCompatibleWithOperation(selectedTool, op.kind)) return;
+    edit((p) => ({
+      ...p,
+      operations: p.operations.map((operation) =>
+        operation.id === op.id ? applyToolProfile(operation, selectedTool) : operation,
+      ),
+    }));
+  }
+  function updateTool(key: "angle" | "tipDiameter" | "diameter", value: number) {
     if (!tool) return;
     edit((p) => ({
       ...p,
@@ -760,6 +772,9 @@ export default function App() {
     target.addEventListener("pointercancel", end);
   }
   const params = op?.params ?? DEFAULT_PARAMS,
+    compatibleTools = op
+      ? project.tools.filter((candidate) => isToolCompatibleWithOperation(candidate, op.kind))
+      : [],
     diameter =
       tool?.kind === "vbit"
         ? tool.tipDiameter +
@@ -1288,6 +1303,35 @@ export default function App() {
                   ))}
                 </select>
               </label>
+              <section className="operation-tool-selector" aria-label="Outil de l’opération">
+                <label className="field">
+                  Outil d’usinage
+                  <select
+                    aria-label="Outil d’usinage"
+                    value={tool?.id ?? ""}
+                    onChange={(event) => selectTool(event.target.value)}
+                  >
+                    <optgroup label="Mes outils">
+                      {compatibleTools
+                        .filter((candidate) => candidate.category === "my-tools" || (!candidate.category && !candidate.example))
+                        .map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name} · {candidate.reference ?? "sans référence"}</option>)}
+                    </optgroup>
+                    <optgroup label="Autres outils compatibles">
+                      {compatibleTools
+                        .filter((candidate) => candidate.category === "examples" || (!candidate.category && candidate.example))
+                        .map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
+                    </optgroup>
+                  </select>
+                </label>
+                {tool && <div className="selected-tool-card" data-testid="selected-operation-tool">
+                  <strong>{tool.name}</strong>
+                  <span>Référence : <b>{tool.reference ?? "non renseignée"}</b></span>
+                  <span>{tool.kind === "vbit" ? `Pointe V ${tool.angle}° · extrémité ${tool.tipDiameter} mm` : `${tool.kind === "drill" ? "Foret" : "Fraise"} · diamètre de coupe ${tool.diameter} mm`}</span>
+                  <span>Avance {tool.feedXY} mm/min · plongée {tool.feedZ} mm/min{tool.presetDepth !== undefined ? ` · profondeur enregistrée ${tool.presetDepth} mm` : ""}</span>
+                  <em>{tool.experimental ? "Paramètres expérimentaux et modifiables" : t("example")}</em>
+                </div>}
+                <button type="button" className="full-width" onClick={() => setDialog("tools")}>Ouvrir la bibliothèque d’outils</button>
+              </section>
               <label className="field">
                 Couche source
                 <select
@@ -1377,65 +1421,17 @@ export default function App() {
                   </select>
                 </label>
               )}
-              <label className="field">
-                {t("tool")}
-                <select
-                  aria-label={t("tool")}
-                  value={tool?.id ?? ""}
-                  onChange={(e) => {
-                    const next = project.tools.find(
-                      (t) => t.id === e.target.value,
-                    )!;
-                    edit((p) => ({
-                      ...p,
-                      operations: p.operations.map((o) =>
-                        o.id === op.id
-                          ? {
-                              ...o,
-                              toolId: next.id,
-                              params: {
-                                ...o.params,
-                                feedXY: next.feedXY,
-                                feedZ: next.feedZ,
-                                spindle: next.spindle,
-                                ...(o.kind === "isolation" && next.presetDepth !== undefined ? { depth: next.presetDepth } : {}),
-                                ...(o.kind === "isolation" && next.presetPasses !== undefined ? { passes: next.presetPasses } : {}),
-                              },
-                            }
-                          : o,
-                      ),
-                    }));
-                  }}
-                >
-                  {project.tools
-                    .filter((candidate) =>
-                      op.kind === "isolation"
-                        ? true
-                        : op.kind === "drill"
-                          ? candidate.kind === "drill"
-                          : candidate.kind === "endmill",
-                    )
-                    .map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name}
-                    </option>
-                    ))}
-                </select>
-              </label>
-              <p className="example-label">{tool?.experimental ? "Paramètres expérimentaux · modifiables avant calcul" : t("example")}</p>
-              {op.kind === "isolation" && (
               <fieldset disabled={busy === "import"}>
                 <legend>Géométrie de l’outil</legend>
                 <div className="paired-fields">
-                  {(["angle", "tipDiameter"] as const).map((key) => (
+                  {(tool?.kind === "vbit" ? (["angle", "tipDiameter", "diameter"] as const) : (["diameter"] as const)).map((key) => (
                     <label className="field" key={key}>
-                      {t(key)}
+                      {key === "diameter" ? "Diamètre de coupe" : t(key)}
                       <div className="number-field">
                         <input
-                          aria-label={t(key)}
+                          aria-label={key === "diameter" ? "Diamètre de coupe de l’outil" : t(key)}
                           type="number"
                           step={key === "angle" ? 1 : 0.01}
-                          disabled={tool?.kind !== "vbit"}
                           value={
                             tool && !Number.isNaN(tool[key]) ? tool[key] : ""
                           }
@@ -1448,16 +1444,15 @@ export default function App() {
                     </label>
                   ))}
                 </div>
-                <div className="effective-diameter">
+                {op.kind === "isolation" && <div className="effective-diameter">
                   <span>Diamètre effectif théorique</span>
                   <strong data-testid="effective-diameter">
                     {Number.isFinite(diameter) ? diameter.toFixed(4) : "—"}{" "}
                     <small>mm</small>
                   </strong>
                   <code>D = d + 2h × tan(α / 2)</code>
-                </div>
+                </div>}
               </fieldset>
-              )}
               <fieldset disabled={busy === "import"}>
                 <legend>
                   {op.kind === "drill"

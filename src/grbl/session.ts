@@ -354,8 +354,10 @@ export class GrblSession {
         const result = this.lastProbe as ProbeResult | null;
         if (!result?.success) throw new Error("Palpage sans contact — origine Z inchangée");
         results.push({ ...result });
-        await this.lineAndWaitOk(`G0 Z${request.retractHeight.toFixed(3)}`, 10_000); await this.lineAndWaitOk("G90");
-        this.state = "Idle";
+        this.state = "Run";
+        await this.lineAndWaitOk(`G0 Z${request.retractHeight.toFixed(3)}`, 10_000);
+        await this.waitUntilIdle(15_000);
+        await this.lineAndWaitOk("G90");
         const inactive = this.waitForResponse((line) => line.startsWith("<"), 2500);
         await this.transport.writeRealtime("?"); await inactive;
         if (this.probeActive) throw new Error("La sonde reste active après remontée — origine Z inchangée");

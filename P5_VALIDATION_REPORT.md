@@ -26,6 +26,7 @@ P5 est livrée logiciellement pour l’essai physique de cartographie. Codex n�
 - état modal `M5` et entrée PROBE inactive vérifiés avant le premier contact ;
 - toutes les recherches `G38.2` sont exécutées en `G91` : la recherche maximale est une course relative stricte et non une cible Z absolue ;
 - après remontée, `G92` tient compte du dégagement afin que Z0 reste placé sur le cuivre ou sous la plaque de palpage ;
+- la remontée doit être confirmée `Idle` avant de contrôler le retour inactif de PROBE : l’accusé `ok` seul n’est pas traité comme une fin de mouvement ;
 - grille refusée sans palpage Z0 de référence, avec point interdit, hors brut déclaré ou hors limites de profil connues ;
 - aucun `G92` pendant la carte ; les origines P4 restent sous contrôle explicite ;
 - arrêt sur échec de contact, erreur, alarme ou perte USB ; aucune reprise automatique ;
@@ -36,7 +37,7 @@ P5 est livrée logiciellement pour l’essai physique de cartographie. Codex n�
 
 | Vérification | Résultat |
 | --- | ---: |
-| Tests logiciels | 113 réussis |
+| Tests logiciels | 114 réussis |
 | Dont contrôles P5 | 9 réussis |
 | Scénarios navigateur production | 29 réussis |
 | Scénarios navigateur développement | 29 réussis |

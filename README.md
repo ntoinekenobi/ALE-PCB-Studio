@@ -82,7 +82,7 @@ ALP_BROWSER_CHANNEL=chrome ALP_DEV_SERVER=1 npm run test:e2e
 
 Sous PowerShell, définir les variables séparément, par exemple `$env:ALP_BROWSER_CHANNEL = "chrome"`, puis `npm run qualify`. Windows reste une plateforme cible non exécutée dans ce rapport.
 
-**Résultats : 113 tests logiciels, 29 scénarios navigateur en production et 29 en développement.** Les tests P5 cartographient 25 points avec un port série simulé ; aucune CNC réelle n’a été contactée par Codex. Les cinq G-Code historiques sont comparés à leurs SHA-256. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé.
+**Résultats : 114 tests logiciels, 29 scénarios navigateur en production et 29 en développement.** Les tests P5 cartographient 25 points avec un port série simulé ; aucune CNC réelle n’a été contactée par Codex. Les cinq G-Code historiques sont comparés à leurs SHA-256. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé.
 
 Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) reste accessible, avec ses six scénarios conservés. Son placement de qualification à +5 mm est explicitement indiqué dans cette ancienne interface ; l’atelier P1 utilise le repère source.
 

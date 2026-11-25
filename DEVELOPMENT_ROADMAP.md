@@ -14,7 +14,7 @@
 | P4 | Validée matériellement par l’utilisateur : USB, XYZ, origines, plaque 0,80 mm et cuivre direct |
 | P5 | Grille réelle, carte 2D/3D persistante et compensation bilinéaire livrées ; essai physique à faire |
 | Moteur et dépendances | 26 fichiers amont, versions et lockfile inchangés ; cinq exports ALP-0B bit à bit identiques |
-| Tests | 113 tests logiciels ; 29 scénarios navigateur en production et 29 en développement |
+| Tests | 114 tests logiciels ; 29 scénarios navigateur en production et 29 en développement |
 | Matériel | P4 validée par l’utilisateur ; aucun port réel ouvert par Codex ; cartographie P5 non encore testée physiquement |
 | Déploiement | Aucun déploiement public ni push |
 | Suite | Essai P5 20 × 20 mm / 5 mm / 25 points ; P6 bloquée jusqu’à validation explicite |
@@ -91,7 +91,7 @@ Le panneau intégré planifie une zone automatique ou manuelle, offre 2,5/5/10 m
 
 Toute absence de `[PRB:…:1]`, point manquant, extrapolation, changement de XY/fixation ou position incertaine invalide la carte. Après changement d’outil, refaire Z et réconcilier explicitement la référence commune avant de conserver une carte.
 
-**Qualification logicielle :** 113 tests et 29 scénarios navigateur dans chacun des modes production/développement. L’essai navigateur réalise 25 points et génère un compensé sans erreur d’analyse. **Porte suivante :** l’utilisateur réalise la cartographie physique 20 × 20 mm / 5 mm, examine les valeurs et le compensé, puis valide P5. Aucun programme d’usinage réel n’est autorisé.
+**Qualification logicielle :** 114 tests et 29 scénarios navigateur dans chacun des modes production/développement. L’essai navigateur réalise 25 points et génère un compensé sans erreur d’analyse. **Porte suivante :** l’utilisateur réalise la cartographie physique 20 × 20 mm / 5 mm, examine les valeurs et le compensé, puis valide P5. Aucun programme d’usinage réel n’est autorisé.
 
 ### P6 — Coupon cuivre supervisé
 

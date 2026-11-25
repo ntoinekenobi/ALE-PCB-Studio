@@ -58,6 +58,8 @@ Cette valeur ne modélise ni faux-rond, flexion, usure, profondeur réelle, épa
 
 Chaque recherche `G38.2` est précédée de `G91` : « Recherche max » est donc exactement la course descendante maximale depuis la position courante, et non une coordonnée Z absolue. Après le contact, la remontée est également relative, puis `G90` est restauré. Le Z0 est placé au niveau du cuivre (ou sous la plaque d’acier selon son épaisseur) ; la position remontée conserve une coordonnée Z positive égale au dégagement plus l’épaisseur éventuelle.
 
+L’accusé `ok` de GRBL confirme seulement l’acceptation d’un mouvement. Après la remontée, ALE interroge donc l’état jusqu’à recevoir `Idle`, puis seulement vérifie que PROBE est redevenue inactive et définit Z0. Une entrée encore active après la fin confirmée du mouvement reste une véritable erreur électrique ou mécanique.
+
 ## Résultat attendu avant validation P5
 
 Conserver la capture de la carte, les 25 mesures, le mode de contact, la vitesse, l’écart total, le G-Code original et le compensé. Ne pas lancer ce dernier sur la CNC. La validation de P5 exige encore le retour de l’utilisateur sur la cartographie physique et l’examen du fichier compensé.

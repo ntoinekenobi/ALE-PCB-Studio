@@ -13,9 +13,11 @@ class MockSerialPort implements SerialPortLike {
   closed = false;
   probeActive = false;
   probeFailure = false;
+  retractStatusPolls = 0;
   spindleRunning = false;
   fragmented = false;
   responseDelay = 0;
+  private retractPollsRemaining = 0;
   private controller!: ReadableStreamDefaultController<Uint8Array>;
   private encoder = new TextEncoder();
 
@@ -60,10 +62,18 @@ class MockSerialPort implements SerialPortLike {
       this.emit("[PRB:1.000,2.000,-1.250:1]\r\nok\r\n");
       return;
     }
-    if (/^G0 Z/.test(line)) this.probeActive = false;
+    if (/^G0 Z/.test(line)) {
+      this.retractPollsRemaining = this.retractStatusPolls;
+      if (!this.retractPollsRemaining) this.probeActive = false;
+    }
     this.emit("ok\r\n");
   }
   private status() {
+    if (this.retractPollsRemaining > 0) {
+      this.retractPollsRemaining--;
+      return `<Run|MPos:0.000,0.000,-1.250|WPos:0.000,0.000,-1.250${this.probeActive ? "|Pn:P" : ""}>\r\n`;
+    }
+    if (this.probeActive && this.retractStatusPolls) this.probeActive = false;
     return `<Idle|MPos:0.000,0.000,0.000|WPos:0.000,0.000,0.000${this.probeActive ? "|Pn:P" : ""}>\r\n`;
   }
 }
@@ -185,7 +195,20 @@ describe("P4C palpage Z simple", () => {
     expect(port.writes).toContain("G92 Z1.800");
     const probeIndex = port.writes.indexOf("G38.2 Z-5.000 F40");
     expect(port.writes[probeIndex - 1]).toBe("G91");
-    expect(port.writes.slice(probeIndex + 1, probeIndex + 3)).toEqual(["G0 Z1.000", "G90"]);
+    const retractIndex = port.writes.indexOf("G0 Z1.000", probeIndex);
+    expect(retractIndex).toBeGreaterThan(probeIndex);
+    expect(port.writes.indexOf("G90", retractIndex)).toBeGreaterThan(retractIndex);
+  });
+
+  it("attend la fin physique de la remontée avant de relire PROBE", async () => {
+    const port = new MockSerialPort(); port.retractStatusPolls = 1;
+    const { session } = create(port); await session.connect(); await wait();
+    await session.runReadOnlyDiagnostic(); session.armRealMotion(true);
+    await expect(session.probeZ(request)).resolves.toHaveLength(1);
+    const retractIndex = port.writes.indexOf("G0 Z1.000");
+    const absoluteIndex = port.writes.indexOf("G90", retractIndex);
+    expect(port.writes.slice(retractIndex + 1, absoluteIndex)).toContain("?");
+    expect(port.writes.slice(retractIndex + 1, absoluteIndex).filter((line)=>line==="?").length).toBeGreaterThanOrEqual(2);
   });
 
   it("exige une confirmation supplémentaire pour le cuivre direct", async () => {

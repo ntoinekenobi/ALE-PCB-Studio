@@ -1,4 +1,9 @@
 import type { Project, ToolProfile } from "./model";
+import {
+  cloneGenericProfile,
+  validateMachineProfile,
+  type MachineProfile,
+} from "../machine/profile";
 import { validateProject, validateTool } from "./validation";
 const DB_NAME = "ale-pcb-studio",
   DB_VERSION = 1;
@@ -82,5 +87,26 @@ export async function saveTools(tools: ToolProfile[]): Promise<void> {
   if (tools.length > 100) throw new Error("Maximum 100 outils");
   await transact("preferences", "readwrite", (s) =>
     s.put(tools.map(validateTool), "tools"),
+  );
+}
+
+export async function loadMachineProfiles(): Promise<MachineProfile[]> {
+  const value = await transact("preferences", "readonly", (store) =>
+    store.get("machine-profiles"),
+  );
+  if (value === undefined) return [cloneGenericProfile()];
+  if (!Array.isArray(value) || !value.length || value.length > 20)
+    throw new Error("Profils machine locaux invalides");
+  return value.map(validateMachineProfile);
+}
+
+export async function saveMachineProfiles(
+  profiles: MachineProfile[],
+): Promise<void> {
+  if (!profiles.length || profiles.length > 20)
+    throw new Error("Entre 1 et 20 profils machine requis");
+  const values = profiles.map(validateMachineProfile);
+  await transact("preferences", "readwrite", (store) =>
+    store.put(values, "machine-profiles"),
   );
 }

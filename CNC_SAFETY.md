@@ -1,6 +1,6 @@
 # Sécurité CNC et règles de fonctionnement
 
-> Mise à jour P2, 25/11/2026 : la fabrication simple face est simulée et exportée en programmes séparés, mais aucun pilotage matériel n’a commencé. Résultats et limites : [P2_VALIDATION_REPORT.md](P2_VALIDATION_REPORT.md).
+> Mise à jour P3, 25/11/2026 : l’analyse du G-Code et le protocole GRBL sont exercés uniquement contre un contrôleur virtuel. Aucun port série réel n’existe dans l’application. Résultats et limites : [P3_VALIDATION_REPORT.md](P3_VALIDATION_REPORT.md) et [GRBL_PROTOCOL.md](GRBL_PROTOCOL.md).
 
 
 24 novembre 2026 — exigences de conception et protocole de qualification futur. **Aucune étape matérielle ci-dessous n’a été exécutée en phase 0.** Les commandes citées servent à spécifier le logiciel ; ce document n’est pas un programme à envoyer à la CNC.
@@ -107,3 +107,9 @@ Tout changement de firmware, carte, navigateur majeur, pilote USB, outil, montag
 Conserver journaux TX/RX horodatés, version du profil, état de référence et empreinte du programme, sans affirmer que le journal prouve la position physique. Le rapport matériel doit contenir les mesures et observations opérateur séparément.
 
 Les critères détaillés et scénarios de panne sont dans [TEST_PLAN.md](TEST_PLAN.md). Une case « simulation réussie » n’autorise jamais de cocher « essai matériel réussi ».
+
+## 9. État des invariants après P3
+
+SAFE-01, SAFE-04, SAFE-05, SAFE-07, SAFE-09 et SAFE-10 disposent désormais de preuves logicielles sur le chemin virtuel : frontière de transport, refus des écritures persistantes connues, analyse bloquante, limites finales, états distincts et absence de reprise automatique. Ces preuves ne qualifient pas le filtre d’un futur transport réel, le comportement physique de la broche ou l’arrêt d’un mouvement déjà mis en file par GRBL.
+
+Le bouton pause virtuel, l’interruption et le reset restent accompagnés d’un avertissement : aucun n’est un arrêt d’urgence. P4 ne doit pas être commencé avant validation explicite de P3 ; tout accès matériel demande une autorisation encore distincte.

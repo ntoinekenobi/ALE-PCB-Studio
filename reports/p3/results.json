@@ -1,0 +1,284 @@
+{
+  "phase": "P3",
+  "date": "2026-11-25",
+  "executedAt": "2026-11-25T12:50:40.477Z",
+  "baselineCommit": "c43259dd094842f208bb16bcad8f425a4c73e0d8",
+  "baselineTag": "alp-p2-validated",
+  "environment": {
+    "node": "v24.14.0",
+    "os": "darwin",
+    "architecture": "arm64",
+    "cpu": "Apple M6"
+  },
+  "dependenciesUnchanged": true,
+  "lockfileUnchanged": true,
+  "vendorFilesUnchanged": true,
+  "hardwareValidated": false,
+  "serialImplementationPresent": false,
+  "tests": {
+    "unitPassed": 88,
+    "browserProductionPassed": 24,
+    "browserDevelopmentPassed": 24
+  },
+  "machineProfile": {
+    "id": "cnc3018-grbl11-generic",
+    "name": "CNC 3018 générique · GRBL 1.1",
+    "travelX": 300,
+    "travelY": 180,
+    "travelZ": 45,
+    "limitsX": {
+      "min": 0,
+      "max": 300
+    },
+    "limitsY": {
+      "min": 0,
+      "max": 180
+    },
+    "limitsZ": {
+      "min": -45,
+      "max": 50
+    },
+    "maxFeedXY": 1000,
+    "maxFeedZ": 200,
+    "acceleration": 50,
+    "maxSpindle": 10000,
+    "limitSwitches": false,
+    "zProbe": false,
+    "origin": "unknown",
+    "firmware": "GRBL 1.1 présumé — non identifié physiquement",
+    "baudRate": 115200,
+    "rxBuffer": 128,
+    "indicative": true,
+    "updatedAt": "2026-11-25T00:00:00.000Z"
+  },
+  "programs": [
+    {
+      "name": "01-isolation-coupon-f-cu-gbr-T1-SIMULATION-NON-VALIDE.nc",
+      "toolDiameter": 3.175,
+      "sourceBytes": 1752,
+      "lines": 85,
+      "states": 66,
+      "segments": 61,
+      "minZ": -0.1,
+      "maxZ": 5,
+      "cutLengthMm": 665.9339039373986,
+      "estimatedSeconds": 417.5035522034075,
+      "errors": 0,
+      "warnings": 0
+    },
+    {
+      "name": "02-percage-0-800-mm-coupon-pth-drl-T2-SIMULATION-NON-VALIDE.nc",
+      "toolDiameter": 0.8,
+      "sourceBytes": 1050,
+      "lines": 36,
+      "states": 18,
+      "segments": 13,
+      "minZ": -1.7,
+      "maxZ": 5,
+      "cutLengthMm": 6.6000000000000005,
+      "estimatedSeconds": 27.26735064736295,
+      "errors": 0,
+      "warnings": 0
+    },
+    {
+      "name": "03-percage-1-000-mm-coupon-pth-drl-T3-SIMULATION-NON-VALIDE.nc",
+      "toolDiameter": 1,
+      "sourceBytes": 978,
+      "lines": 28,
+      "states": 10,
+      "segments": 5,
+      "minZ": -1.7,
+      "maxZ": 5,
+      "cutLengthMm": 2.2,
+      "estimatedSeconds": 13.054733192202056,
+      "errors": 0,
+      "warnings": 0
+    },
+    {
+      "name": "04-percage-1-200-mm-coupon-pth-drl-T4-SIMULATION-NON-VALIDE.nc",
+      "toolDiameter": 1.2,
+      "sourceBytes": 990,
+      "lines": 28,
+      "states": 10,
+      "segments": 5,
+      "minZ": -1.7,
+      "maxZ": 5,
+      "cutLengthMm": 2.2,
+      "estimatedSeconds": 12.903734348165354,
+      "errors": 0,
+      "warnings": 0
+    },
+    {
+      "name": "05-percage-3-200-mm-coupon-npth-drl-T5-SIMULATION-NON-VALIDE.nc",
+      "toolDiameter": 3.2,
+      "sourceBytes": 1025,
+      "lines": 32,
+      "states": 14,
+      "segments": 9,
+      "minZ": -1.7,
+      "maxZ": 5,
+      "cutLengthMm": 4.4,
+      "estimatedSeconds": 22.86604989415154,
+      "errors": 0,
+      "warnings": 0
+    },
+    {
+      "name": "06-decoupe-coupon-edge-cuts-gbr-T6-SIMULATION-NON-VALIDE.nc",
+      "toolDiameter": 1,
+      "sourceBytes": 3902,
+      "lines": 214,
+      "states": 196,
+      "segments": 191,
+      "minZ": -1.7,
+      "maxZ": 5,
+      "cutLengthMm": 965.5277126155202,
+      "estimatedSeconds": 607.1948449907546,
+      "errors": 0,
+      "warnings": 0
+    }
+  ],
+  "external": [
+    {
+      "name": "external-arcs.ngc",
+      "sourceSha256": "a31760578af661a715508af73568282d8d2643c4f67483fbc2cccef00bd5ac16",
+      "segments": 30,
+      "errors": [],
+      "warnings": [
+        "ASSUMPTION"
+      ]
+    },
+    {
+      "name": "relative-inch.nc",
+      "sourceSha256": "16f8976c03f4e7cf0e124b17d1171524720ab2ce2ca0203e4f728160c4b0fe14",
+      "segments": 6,
+      "errors": [],
+      "warnings": [
+        "ASSUMPTION"
+      ]
+    },
+    {
+      "name": "invalid-cycle.tap",
+      "sourceSha256": "95cf41af6906ce13026b5d8c0d58439218874b7d88c5093f81ee4fc12ebdcc02",
+      "segments": 1,
+      "errors": [
+        "UNSUPPORTED_G",
+        "MOTION",
+        "RAPID_BELOW_ZERO",
+        "RAPID_LOW",
+        "END_RETRACT",
+        "MACHINE_LIMIT"
+      ],
+      "warnings": []
+    }
+  ],
+  "failureScenarios": [
+    {
+      "name": "nominal-fragmenté",
+      "finalState": "Idle",
+      "completed": 8,
+      "total": 8,
+      "requiresReload": false,
+      "bufferPeakBounded": true,
+      "logTail": [
+        "RX ok",
+        "RX <Idle|MPos:2.000,0.000,5.000|WPos:2.000,0.000,5.000|Bf:15,128>",
+        "RX ok",
+        "RX <Idle|MPos:2.000,0.000,5.000|WPos:2.000,0.000,5.000|Bf:15,128>",
+        "RX ok",
+        "RX <Idle|MPos:2.000,0.000,5.000|WPos:2.000,0.000,5.000|Bf:15,128>",
+        "RX ok",
+        "RX <Idle|MPos:2.000,0.000,5.000|WPos:2.000,0.000,5.000|Bf:15,128>"
+      ]
+    },
+    {
+      "name": "pause-reprise-explicite",
+      "finalState": "Idle",
+      "completed": 8,
+      "total": 8,
+      "requiresReload": false,
+      "bufferPeakBounded": true,
+      "logTail": [
+        "RX ok",
+        "RX <Idle|MPos:2.000,0.000,5.000|WPos:2.000,0.000,5.000|Bf:15,128>",
+        "RX ok",
+        "RX <Idle|MPos:2.000,0.000,5.000|WPos:2.000,0.000,5.000|Bf:15,128>",
+        "RX ok",
+        "RX <Idle|MPos:2.000,0.000,5.000|WPos:2.000,0.000,5.000|Bf:15,128>",
+        "RX ok",
+        "RX <Idle|MPos:2.000,0.000,5.000|WPos:2.000,0.000,5.000|Bf:15,128>"
+      ]
+    },
+    {
+      "name": "erreur-commande",
+      "finalState": "Error",
+      "completed": 5,
+      "total": 8,
+      "requiresReload": true,
+      "bufferPeakBounded": true,
+      "logTail": [
+        "RX ok",
+        "RX <Idle|MPos:0.000,0.000,5.000|WPos:0.000,0.000,5.000|Bf:15,128>",
+        "RX ok",
+        "RX <Idle|MPos:0.000,0.000,5.000|WPos:0.000,0.000,5.000|Bf:15,128>",
+        "RX ok",
+        "RX <Idle|MPos:0.000,0.000,5.000|WPos:0.000,0.000,5.000|Bf:15,128>",
+        "RX ok",
+        "RX <Idle|MPos:0.000,0.000,5.000|WPos:0.000,0.000,5.000|Bf:15,128>"
+      ]
+    },
+    {
+      "name": "alarme-mouvement",
+      "finalState": "Alarm",
+      "completed": 5,
+      "total": 8,
+      "requiresReload": true,
+      "bufferPeakBounded": true,
+      "logTail": [
+        "RX ok",
+        "RX <Alarm|MPos:0.000,0.000,5.000|WPos:0.000,0.000,5.000|Bf:15,128>",
+        "RX ok",
+        "RX <Alarm|MPos:0.000,0.000,5.000|WPos:0.000,0.000,5.000|Bf:15,128>",
+        "RX ok",
+        "RX <Alarm|MPos:0.000,0.000,5.000|WPos:0.000,0.000,5.000|Bf:15,128>",
+        "RX ok",
+        "RX <Alarm|MPos:0.000,0.000,5.000|WPos:0.000,0.000,5.000|Bf:15,128>"
+      ]
+    },
+    {
+      "name": "déconnexion-programme",
+      "finalState": "Disconnected",
+      "completed": 0,
+      "total": 8,
+      "requiresReload": true,
+      "bufferPeakBounded": true,
+      "logTail": [
+        "SYS 8 ligne(s) chargée(s)",
+        "TX G21",
+        "TX G90",
+        "TX G94",
+        "TX G17",
+        "TX G0 Z5",
+        "TX G0 X1",
+        "SYS Perte virtuelle injectée pendant le programme"
+      ]
+    },
+    {
+      "name": "reset-programme",
+      "finalState": "Idle",
+      "completed": 0,
+      "total": 8,
+      "requiresReload": true,
+      "bufferPeakBounded": true,
+      "logTail": [
+        "RX ok",
+        "RX <Idle|MPos:2.000,0.000,5.000|WPos:2.000,0.000,5.000|Bf:15,128>",
+        "RX ok",
+        "RX <Idle|MPos:2.000,0.000,5.000|WPos:2.000,0.000,5.000|Bf:15,128>",
+        "RX ok",
+        "RX <Idle|MPos:2.000,0.000,5.000|WPos:2.000,0.000,5.000|Bf:15,128>",
+        "RX ok",
+        "RX <Idle|MPos:2.000,0.000,5.000|WPos:2.000,0.000,5.000|Bf:15,128>"
+      ]
+    }
+  ]
+}

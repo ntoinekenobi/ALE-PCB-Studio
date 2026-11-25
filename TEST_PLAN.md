@@ -1,6 +1,6 @@
 # Plan de tests et de qualification
 
-> Mise à jour P2, 25/11/2026 : P1 est validée et figée au tag `alp-p1-validated`. P2 couvre la fabrication simple face en simulation. Les preuves sont dans [P2_VALIDATION_REPORT.md](P2_VALIDATION_REPORT.md). Aucun pilotage matériel n’a commencé.
+> Mise à jour P3, 25/11/2026 : P2 est validée et figée au tag `alp-p2-validated`. P3 couvre l’analyse G-Code et le protocole GRBL virtuel. Les preuves sont dans [P3_VALIDATION_REPORT.md](P3_VALIDATION_REPORT.md). Aucun pilotage matériel n’a commencé.
 
 
 24 novembre 2026 — phase 0. **Ce document définit des tests futurs. Aucun test applicatif, firmware ou matériel ALE n’a été exécuté pendant cette phase.** Seule la cohérence du dossier documentaire fait l’objet d’une vérification locale.
@@ -176,13 +176,13 @@ Chaque changement d’outil exige sa procédure de Z0. Répéter le coupon aprè
 | Exigences | Tests principaux | Porte |
 | --- | --- | --- |
 | IMP-01 à IMP-06 | GEO-01 à GEO-08, DAT-01/03 | P2 |
-| CAM-01 à CAM-08 | CAM-01 à CAM-10, GEO-07, charge | P3 puis T5 |
-| CNC-01 à CNC-09 | SER-01 à SER-16, UI-02/04/05 | P4 puis P5 |
+| CAM-01 à CAM-08 | CAM-01 à CAM-10, GEO-07, charge | P2/P3 puis T5 |
+| CNC-01 à CNC-09 | SER-01 à SER-16, UI-02/04/05 | P3 virtuel puis P5 physique |
 | PRB-01 à PRB-06 | HGT-01 à HGT-08, PRB-01 à PRB-05 | P6 |
 | Interface E | UI-01 à UI-05 | Chaque incrément et P7 |
 | NFR-01/02/06/07/08 | DAT, OFF, DEP, GEO-08 | P1/P2/P7 |
 | NFR-03/04/05 | CAM-09/10, UI-03/04, budget numérique | P1/P3/P6 |
-| SAFE-01 à SAFE-12 | SER/PRB/HGT, DAT-02, revue des gardes | P4 puis T3–T5 |
+| SAFE-01 à SAFE-12 | SER/PRB/HGT, DAT-02, revue des gardes | P3 logiciel puis T3–T5 |
 
 Les préfixes de tests CAM/PRB sont propres à ce document ; les IDs de la colonne « Exigences » se réfèrent à [PROJECT_SPECIFICATION.md](PROJECT_SPECIFICATION.md). Le registre futur d’exécution distinguera explicitement ces deux espaces de noms.
 
@@ -234,3 +234,18 @@ P2 ajoute 9 tests logiciels et 3 scénarios navigateur, tous conservés avec les
 | UI-01/03/04 | configuration, simulation, ZIP et diagnostics visibles | `tests/browser/p2.spec.ts` |
 
 Résultat : **73 tests logiciels, 21 scénarios navigateur en production et 21 en développement**, types, frontières et build réussis. Les zones interdites sont testées après dilatation au rayon de l’outil. Aucun niveau T3–T5, aucune communication GRBL et aucune compensation Z réelle n’ont été exécutés.
+
+## 15. Couverture exécutée en P3
+
+P3 ajoute 15 tests logiciels et 3 scénarios navigateur, tous conservés avec les suites antérieures. La qualification porte sur le texte G-Code final et sur un transport exclusivement virtuel.
+
+| IDs visés | Contrôle P3 exécuté | Preuve |
+| --- | --- | --- |
+| CAM-09/10 | états modaux, G20/G21, G90/G91, arcs I/J et R, diagnostics inconnus | `tests/p3/qualification.test.ts` |
+| SAFE-04/05 | refus cycles, G10/écritures persistantes, limites, brut et fixations | suite P3 et interface bloquante |
+| STR-01/02/03 | fragments, FIFO `ok`, buffer en octets, délai | contrôleur virtuel et rapport de pannes |
+| STR-04/05/06 | pause/reprise, erreur, alarme, reset, déconnexion sans reprise | `tests/p3/qualification.test.ts` |
+| UI-01/03/04 | import externe inchangé, simulation synchronisée, profils persistants | `tests/browser/p3.spec.ts` |
+| PRB-02/03 | interpolation synthétique, refus d’extrapolation, invalidation | suite P3 pure, sans commande de palpage |
+
+Résultat : **88 tests logiciels, 24 scénarios navigateur en production et 24 en développement**, types, frontières et build réussis. Les six programmes P2 sont relus par le nouvel analyseur et les dépendances restent inchangées. Aucun niveau matériel T3–T5, Web Serial, accès USB, EEPROM, mouvement, broche ou palpage réel n’a été exécuté.

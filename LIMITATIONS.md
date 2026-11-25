@@ -1,6 +1,6 @@
-# Limitations connues — P2
+# Limitations connues — P3
 
-25 novembre 2026. P1 est validée et figée ; P2 est livrée pour revue. Aucun résultat logiciel n’autorise l’utilisation du G-Code sur une machine réelle.
+25 novembre 2026. P2 est validée et figée au tag `alp-p2-validated` ; P3 est livrée pour revue. Aucun résultat logiciel n’autorise l’utilisation du G-Code sur une machine réelle.
 
 ## Import et repères
 
@@ -30,12 +30,19 @@
 
 ## G-Code, simulation et matériel
 
-- Analyseur ALE indépendant de TraceMill/Clipper2, mais sous-ensemble GRBL restreint ; ni émulateur complet du firmware ni simulateur tiers certifié.
+- Analyseur ALE indépendant de TraceMill/Clipper2, mais sous-ensemble GRBL restreint ; ni émulateur complet du firmware ni simulateur tiers certifié. G18/G19, cycles fixes, macros, variables, sous-programmes, G10/G28/G30/G38/G53 et changements d’outil sont refusés.
+- G54 à G59 sont suivis comme états modaux, mais leurs offsets ne sont pas connus lors d’un import externe et sont donc simulés à zéro avec avertissement.
+- Les arcs sont segmentés avec une flèche numérique cible de 0,02 mm. Cela ne modélise ni tolérance du firmware, ni planner, accélération, faux-rond, flexion ou état de surface.
+- La vue est 2D. La matière retirée est nominale et basée sur le diamètre déclaré ; aucune simulation volumique 3D qualifiée n’est livrée.
+- Le temps théorique ignore accélération réelle, latence USB, planner, arrêts aux angles et opérations manuelles.
+- Le transport P3 est exclusivement virtuel. Il reproduit des fragments et réponses choisies, mais ne prouve pas le buffer, le débit, les blocs de démarrage ou les erreurs du contrôleur physique.
+- Après erreur, alarme, reset, interruption ou déconnexion virtuelle, la reprise automatique est interdite ; cela ne garantit pas que des mouvements déjà reçus par une machine réelle s’arrêteraient.
 - Rapides distincts visuellement, position XYZ et vitesse de lecture ; temps estimé par longueur/avance avec rapides hypothétiques de 600 mm/min. Pas d’accélérations, réception USB, planner, latence ou premier déplacement depuis une position physique connue.
 - Aucun réglage d’origine machine. Les exports conservent le repère source plus le placement explicite ; Z0 reste une convention théorique au-dessus du cuivre. Le brut et les rectangles de fixation sont numériques et intègrent le rayon de l’outil, mais ni pince/porte-outil 3D, ni courses réelles ne sont connus.
 - Le laboratoire historique ALP-0B reste accessible séparément et conserve son placement de test à +5 mm, indiqué dans cette interface. Ne pas confondre ses coordonnées avec les exports P1.
-- Aucune connexion série, commande GRBL, EEPROM, broche réelle, palpage, mise à jour firmware ou déploiement public. Firmware et matériel toujours non identifiés/qualifiés.
-- Compensation Z réservée aux tests synthétiques historiques ; aucune carte réelle ni commande de palpage dans P2. Grille incomplète et extrapolation refusées par l’adaptateur. Pas de preuve d’erreur de segmentation universelle sur une surface arbitraire.
+- Aucune connexion série, commande GRBL réelle, EEPROM, broche réelle, palpage, mise à jour firmware ou déploiement public. Firmware et matériel toujours non identifiés/qualifiés.
+- Compensation Z réservée aux tests synthétiques. Aucune carte réelle ni commande de palpage dans P3. Grille incomplète et extrapolation refusées ; pas de preuve d’erreur de segmentation universelle sur une surface arbitraire.
+- Le profil CNC 3018 générique est entièrement indicatif. Les courses, limites, avances, accélération, broche, baud et buffer ne sont pas des mesures de notre machine.
 
 ## Persistance et interface
 
@@ -48,8 +55,8 @@
 - Vérification macOS ARM64/Chrome seulement. Windows, Edge, Safari, Firefox et écrans tactiles réels non exécutés. La vue étroite testée dans Chrome bureau n’est pas une qualification mobile.
 - npm et l’installation éventuelle de Chromium nécessitent Internet initialement. Ensuite le serveur local et les assets suffisent. Pas de PWA ni de lancement `file://` ; le serveur local doit rester accessible.
 - Résistance exhaustive aux fichiers hostiles, mémoire de pic et très grands circuits non qualifiées. Le worker est annulable mais n’est pas une isolation de sécurité système.
-- Le code original ALE reste sans licence de redistribution choisie ; licences tierces et notices conservées. P2 n’ajoute aucune dépendance. Aucun push ou déploiement public effectué.
+- Le code original ALE reste sans licence de redistribution choisie ; licences tierces et notices conservées. P3 n’ajoute aucune dépendance. Aucun push ou déploiement public effectué.
 
 ## Porte de validation
 
-Valider P2 et son périmètre de fabrication simple face simulée avant de définir P3. Une qualification matérielle distincte reste obligatoire avant tout usage de production. **Attendre l’accord utilisateur ; ne pas commencer P3 ni le pilotage matériel.**
+Valider P3 et son périmètre d’analyse/simulation avant de définir P4. Une qualification matérielle distincte reste obligatoire avant tout usage de production. **Attendre l’accord utilisateur ; ne pas commencer P4 ni le pilotage matériel.**

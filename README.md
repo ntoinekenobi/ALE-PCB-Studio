@@ -1,6 +1,6 @@
 # ALE PCB Studio
 
-**P2 — fabrication complète de PCB simple face en simulation, livrée le 25 novembre 2026 et en attente de validation.** P1 est validée et conservée au commit `d29b09608d38f1f3dee12864d07e0f343c1ff63c`, tag `alp-p1-validated`. Le moteur TraceMill, ses 26 fichiers amont et les versions de dépendances restent figés.
+**P3 — qualification G-Code et contrôleur GRBL virtuel, livrée le 25 novembre 2026 pour validation.** P2 est validée et conservée au commit `c43259dd094842f208bb16bcad8f425a4c73e0d8`, tag `alp-p2-validated`. Le moteur TraceMill, ses 26 fichiers amont et les versions de dépendances restent figés.
 
 ALE PCB Studio prépare et simule isolation, perçage, dégagement et découpe de PCB. Aucun compte, abonnement ou backend métier n’est requis. **Aucune connexion série, commande CNC, écriture EEPROM, broche ou palpage réel n’est disponible. Les G-Code sont non validés pour une utilisation matérielle.**
 
@@ -16,7 +16,7 @@ npm run dev
 
 Ouvrir [ALE PCB Studio](http://127.0.0.1:5173/). Si un serveur du projet est déjà actif sur ce port, le réutiliser. L’installation initiale nécessite Internet ; l’application fonctionne ensuite avec ses fichiers locaux, sans requête vers un service distant. Ne pas ouvrir `index.html` en `file://`.
 
-## Utilisation P2
+## Utilisation P2 et Machine virtuelle P3
 
 1. Charger la carte de démonstration ou glisser les Gerber/Excellon dans l’atelier. Le bouton **Importer** accepte plusieurs fichiers simultanément, y compris le manifeste KiCad `.gbrjob`.
 2. Vérifier les rôles reconnus : cuivre supérieur/inférieur, perçages, contour Edge.Cuts **exporté en Gerber**. Attribuer explicitement les couches ambiguës. Un nom déjà présent remplace ce fichier dans le projet et invalide les parcours.
@@ -31,6 +31,10 @@ Les coordonnées source XY sont conservées. Le placement et le miroir X de B.Cu
 Pour un export KiCad, importer ensemble les fichiers cuivre, le contour Edge.Cuts exporté en Gerber, le ou les fichiers `.drl` et le `.gbrjob`. ALE accepte les coordonnées Excellon décimales de KiCad sans commentaire `FILE_FORMAT` ; les coordonnées entières à zéros supprimés exigent toujours un format explicite. Le manifeste n’est pas dessiné : ses champs `FilesAttributes/Path/FileFunction` servent à reconnaître les fichiers aux noms personnalisés. Si les fichiers ont été renommés après la génération du manifeste, attribuer leur rôle manuellement ou régénérer le lot dans KiCad.
 
 Le bouton **Charger le coupon de fabrication P2** charge un exemple KiCad asymétrique complet avec F.Cu/B.Cu, plan de masse, trois diamètres PTH, NPTH, contour intérieur et extérieur. La compensation Z reste limitée aux tests synthétiques historiques.
+
+Après calcul des opérations, **Machine virtuelle** analyse et simule les six programmes depuis leur texte G-Code final. L’espace accepte aussi des fichiers externes `.nc`, `.gcode`, `.tap` et `.ngc`, affiche les commandes non prises en charge, suit les états modaux et ne modifie jamais le fichier importé. Le contrôleur, les jogs, l’origine, le streaming et la console sont exclusivement virtuels ; aucun port série n’existe en P3.
+
+Le profil « CNC 3018 générique » est un exemple indicatif, pas une mesure de la machine. Le dupliquer puis l’enregistrer permet d’essayer d’autres enveloppes de simulation dans IndexedDB. Une simulation réussie ne transforme pas le G-Code en programme validé matériellement.
 
 ## Projets et outils
 
@@ -51,6 +55,7 @@ npx playwright install chromium
 npm run test:e2e
 npm run report:p1
 npm run report:p2
+npm run report:p3
 ```
 
 Ou, avec Google Chrome déjà installé, exécuter toute la chaîne :
@@ -67,7 +72,7 @@ ALP_BROWSER_CHANNEL=chrome ALP_DEV_SERVER=1 npm run test:e2e
 
 Sous PowerShell, définir les variables séparément, par exemple `$env:ALP_BROWSER_CHANNEL = "chrome"`, puis `npm run qualify`. Windows reste une plateforme cible non exécutée dans ce rapport.
 
-**Résultats : 73 tests logiciels (39 ALP-0B + 25 P1 + 9 P2), 21 scénarios navigateur en production et 21 en développement.** Les cinq G-Code historiques sont comparés à leurs SHA-256 au tag de référence. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé. `npm run preview` permet de vérifier ce build sur [le port 4173](http://127.0.0.1:4173/).
+**Résultats : 88 tests logiciels (39 ALP-0B + 25 P1 + 9 P2 + 15 P3), 24 scénarios navigateur en production et 24 en développement.** Les cinq G-Code historiques sont comparés à leurs SHA-256 au tag de référence. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé. `npm run preview` permet de vérifier ce build sur [le port 4173](http://127.0.0.1:4173/).
 
 Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) reste accessible, avec ses six scénarios conservés. Son placement de qualification à +5 mm est explicitement indiqué dans cette ancienne interface ; l’atelier P1 utilise le repère source.
 
@@ -75,6 +80,12 @@ Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) re
 
 | Document | Contenu |
 | --- | --- |
+| [P3_VALIDATION_REPORT.md](P3_VALIDATION_REPORT.md) | Couverture P3, preuves, décisions et porte P4 |
+| [GCODE_VALIDATION.md](GCODE_VALIDATION.md) | Sous-ensemble analysé, états modaux et diagnostics |
+| [GRBL_PROTOCOL.md](GRBL_PROTOCOL.md) | Transport virtuel, buffer, erreurs et limites |
+| [MACHINE_PROFILES.md](MACHINE_PROFILES.md) | Schéma et statut indicatif du profil CNC 3018 |
+| [reports/P3_GCODE_RESULTS.md](reports/P3_GCODE_RESULTS.md) | Résultats des six programmes P2 |
+| [reports/P3_FAILURE_SCENARIOS.md](reports/P3_FAILURE_SCENARIOS.md) | Injections de pannes GRBL virtuelles |
 | [P2_VALIDATION_REPORT.md](P2_VALIDATION_REPORT.md) | Couverture P2, preuves, décisions et limites |
 | [reports/P2_GEOMETRY_RESULTS.md](reports/P2_GEOMETRY_RESULTS.md) | Mesures de miroir, perçage, découpe et collisions |
 | [reports/p2/results.json](reports/p2/results.json) | Résultats bruts et vérification du jalon P1 |
@@ -84,6 +95,6 @@ Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) re
 | [CAM_ADAPTER.md](CAM_ADAPTER.md) | Adaptation du moteur, dont extension P2 |
 | [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) | Licences, attributions et redistribution |
 
-Captures de l’application réelle : [lot de fabrication P2](reports/P2-manufacturing.png) et [fixation bloquante](reports/P2-stock-zones.png). Les captures P1 restent conservées dans `reports/`.
+Captures de l’application réelle : [Machine virtuelle](reports/P3-machine-virtual.png), [G-Code bloqué](reports/P3-gcode-blocked.png), [lot de fabrication P2](reports/P2-manufacturing.png) et [fixation bloquante](reports/P2-stock-zones.png). Les captures P1 restent conservées dans `reports/`.
 
-Les documents d’architecture et d’audit initiaux restent disponibles : [spécification](PROJECT_SPECIFICATION.md), [audit](OPEN_SOURCE_AUDIT.md), [architecture](ARCHITECTURE.md), [sécurité](CNC_SAFETY.md), [plan de tests](TEST_PLAN.md), [rapport ALP-0B](QUALIFICATION_REPORT.md) et [rapport P1](P1_VALIDATION_REPORT.md). Le code original ALE reste sans licence de redistribution choisie ; les licences tierces sont conservées. **Attendre la validation utilisateur avant P3 et avant toute phase de pilotage matériel.**
+Les documents d’architecture et d’audit initiaux restent disponibles : [spécification](PROJECT_SPECIFICATION.md), [audit](OPEN_SOURCE_AUDIT.md), [architecture](ARCHITECTURE.md), [sécurité](CNC_SAFETY.md), [plan de tests](TEST_PLAN.md), [rapport ALP-0B](QUALIFICATION_REPORT.md) et [rapport P1](P1_VALIDATION_REPORT.md). Le code original ALE reste sans licence de redistribution choisie ; les licences tierces sont conservées. **Attendre la validation utilisateur avant P4. Aucun pilotage matériel n’est autorisé.**

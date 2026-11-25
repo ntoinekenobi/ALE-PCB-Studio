@@ -1,20 +1,21 @@
 # Feuille de route et portes de validation
 
-25 novembre 2026 — ALP-0, ALP-0B et P1 validées ; P2 fabrication simple face livrée pour revue. Les phases sont des incréments vérifiables, pas un engagement de durée. Une phase échouée revient à sa qualification ; on ne contourne pas un défaut de sécurité pour tenir un calendrier.
+25 novembre 2026 — ALP-0, ALP-0B, P1 et P2 validées ; P3 qualification G-Code et GRBL virtuel livrée pour revue. Les phases sont des incréments vérifiables, pas un engagement de durée. Une phase échouée revient à sa qualification ; on ne contourne pas un défaut de sécurité pour tenir un calendrier.
 
 ## 1. État réel du projet
 
-| Élément | État après P2 |
+| Élément | État après P3 |
 | --- | --- |
 | ALP-0 et ALP-0B | Validés explicitement par l’utilisateur |
-| Références Git | ALP-0B : `4fffe2c` / `alp-0b-validated` ; P1 : `d29b096` / `alp-p1-validated` |
+| Références Git | ALP-0B : `4fffe2c` / `alp-0b-validated` ; P1 : `d29b096` / `alp-p1-validated` ; P2 : `c43259d` / `alp-p2-validated` |
 | P1 | Validée : atelier français, import multicouche, vue métrique, outils, IndexedDB, projets portables |
 | P2 | Faces contrôlées, isolation, perçage, dégagement, découpe, brut/fixations, ZIP multi-outil |
+| P3 | Analyse G-Code indépendante, import externe, profils machine, simulation et contrôleur GRBL virtuel |
 | Moteur et dépendances | 26 fichiers amont, versions et lockfile inchangés ; cinq exports ALP-0B bit à bit identiques |
-| Tests | 73 tests logiciels ; 21 scénarios navigateur en production et 21 en développement |
+| Tests | 88 tests logiciels ; 24 scénarios navigateur en production et 24 en développement |
 | Matériel | Aucun accès série, mouvement, EEPROM, broche, palpage ou firmware |
 | Déploiement | Aucun déploiement public ni push |
-| Suite | Validation de P2 attendue ; P3 non démarrée ; aucun pilotage matériel autorisé |
+| Suite | Validation de P3 attendue ; P4 non démarrée ; aucun pilotage matériel autorisé |
 
 ## 2. Progression proposée
 
@@ -25,10 +26,11 @@ flowchart LR
   Q --> G0B{Accord P1 obtenu}
   G0B --> P1[P1 Interface validée]
   P1 --> P2[P2 Fabrication simple face simulée]
-  P2 --> G2{Validation P2 attendue}
-  G2 --> P3[P3 À définir et autoriser]
-  P3 --> P4[P4 Protocole simulé éventuel]
-  P4 --> G1{Accord essais matériels}
+  P2 --> G2{P2 validée}
+  G2 --> P3[P3 G-Code et GRBL virtuel]
+  P3 --> G3{Validation P3 attendue}
+  G3 --> P4[P4 À définir et autoriser]
+  P4 --> G1{Accord matériel distinct}
   G1 --> P5[P5 Banc GRBL et mouvements à vide]
   P5 --> P6[P6 Palpage et compensation]
   P6 --> P7[P7 Coupon cuivre et livraison autonome]
@@ -63,23 +65,21 @@ Livraison effectuée sur la branche `codex/p2-pcb-manufacturing` : F.Cu/B.Cu ave
 
 Le coupon KiCad asymétrique contient deux faces, plan de masse, trois diamètres PTH, NPTH et deux contours. Mesures, programmes et captures sont produits automatiquement. 73 tests logiciels et 21 scénarios navigateur passent sans modification des dépendances ni des 26 fichiers TraceMill.
 
-**Porte G2 :** présenter [P2_VALIDATION_REPORT.md](P2_VALIDATION_REPORT.md), les limites et les captures ; attendre validation. Une simulation réussie n’autorise aucun usinage réel.
+**Porte G2 franchie :** validation explicite reçue le 25 novembre 2026. Le jalon a été tagué `alp-p2-validated` au commit `c43259d` avant P3. Une simulation réussie n’autorise aucun usinage réel.
 
-### P3 — À définir après validation P2
+### P3 — Qualification G-Code et GRBL virtuel : livrée
 
-P3 n’est ni autorisée ni démarrée. Son périmètre sera fixé par le responsable du projet après revue de P2. Les thèmes antérieurement envisagés — corpus externe, transport GRBL simulé, qualification Windows ou amélioration CAM — ne sont pas implicitement autorisés par la livraison P2.
+Livraison effectuée sur la branche `codex/p3-gcode-qualification` : analyseur indépendant du CAM, états modaux et arcs, import externe inchangé, simulation depuis le texte, profils CNC 3018 persistants, carte de hauteur synthétique et transport GRBL exclusivement virtuel. Le streaming simulé compte le buffer en octets et exerce fragments, `ok`, erreurs, alarmes, pause/reprise, reset et déconnexion sans reprise automatique.
 
-**Entrée obligatoire :** validation P2 et mission explicite. Toute activité matérielle exige en plus une autorisation distincte et les préconditions de [CNC_SAFETY.md](CNC_SAFETY.md).
+Les six programmes P2 sont relus sans erreur bloquante. 88 tests logiciels et 24 scénarios navigateur passent en production comme en développement, sans modification des dépendances ni des 26 fichiers TraceMill. Preuves : [P3_VALIDATION_REPORT.md](P3_VALIDATION_REPORT.md).
 
-### P4 — GRBL simulé et fiabilité du streaming
+**Porte G3 :** présenter les résultats, limites, captures et scénarios de panne ; attendre validation. Aucun Web Serial ou accès matériel n’est présent.
 
-Implémenter état machine, tokenizer de messages, transport simulé, envoi–réponse puis comptage d’octets. Ajouter jog, origines et broche comme intentions contrôlées, sans connexion réelle. Tester lecture fragmentée, FIFO, pertes, erreurs, alarmes, resets, pause/reprise et concurrence d’actions UI.
+### P4 — À définir après validation P3
 
-La simulation doit inclure un contrôleur qui continue de traiter des commandes déjà reçues après la perte USB. Une simulation qui s’arrête magiquement dès `close()` masque précisément le risque à tester.
+P4 n’est ni autorisée ni démarrée. Son périmètre sera fixé par le responsable du projet après revue de P3. Les thèmes possibles — approfondissement du protocole, qualification multiplateforme, préparation Web Serial ou amélioration de simulation — ne sont pas implicitement autorisés.
 
-**Sortie :** tous les invariants critiques du protocole passent ; aucune retransmission après timeout, aucune reprise automatique, aucune confusion entre accepté et terminé. Le mode simulé ne peut pas produire des attestations matérielles. Rapport de charge du streaming avec parcours compensés synthétiques.
-
-**Porte G1 :** revue des résultats P1–P4 et accord spécifique pour les essais supervisés. Cet accord futur ne fait pas partie de la phase 0.
+**Entrée obligatoire :** validation P3 et mission explicite. Toute activité matérielle exige en plus une autorisation distincte et les préconditions de [CNC_SAFETY.md](CNC_SAFETY.md).
 
 ### P5 — Qualification du contrôleur et mouvements à vide
 
@@ -121,21 +121,21 @@ Pour chaque phase, conserver : commit ALE, versions tierces, corpus et empreinte
 | --- | --- | --- |
 | TraceMill jeune ou import incomplet | Cuivre manquant malgré rendu plausible | Corpus négatif, diagnostics stricts, comparaison indépendante P1–P3 |
 | Port Clipper2 TS différent de l’amont | Îlots/tolérances incorrects | Tests différentiels et adaptateur remplaçable P1 |
-| Débit de segments compensés trop élevé | Affamement du planner, marques d’arrêt | Mesure taille/débit, tolérance et segmentation qualifiées P4/P6 |
+| Débit de segments compensés trop élevé | Affamement du planner, marques d’arrêt | Mesure taille/débit, tolérance et segmentation à qualifier après P3 |
 | Firmware/carte non prévu | Commandes ou buffers incompatibles | Blocage sur profil inconnu, relevé P5 |
 | Broche non contrôlable ou contact instable | Palpage dangereux/inutilisable | Vérification physique et procédure, aucune grille avant P6 |
-| Veille, USB perdu, onglet fermé | Machine pouvant continuer | Arrêt matériel, pas de reprise automatique, scénarios P4/P5 |
+| Veille, USB perdu, onglet fermé | Machine pouvant continuer | Arrêt matériel, pas de reprise automatique ; P3 ne prouve que le virtuel |
 | PCB change de forme après mesure | Profondeur d’isolation erronée | Fixation, mesure de répétabilité et points de contrôle P6/P7 |
 | Licence non résolue | Module non distribuable comme prévu | Notices tierces établies en ALP-0B ; licence du code original à choisir avant redistribution |
 
-## 5. Validation demandée après P2
+## 5. Validation demandée après P3
 
-ALP-0, ALP-0B et P1 sont validées. La présente revue porte sur les livrables P2, leur géométrie, leurs résultats et leurs limitations.
+ALP-0, ALP-0B, P1 et P2 sont validées. La présente revue porte sur les livrables P3, l’analyse G-Code, les profils et le protocole virtuel.
 
-1. Accepter ou corriger la fabrication simple face simulée P2.
-2. Définir seulement après retour utilisateur le périmètre de P3.
+1. Accepter ou corriger la qualification logicielle P3.
+2. Définir seulement après retour utilisateur le périmètre de P4.
 3. Conserver les portes de qualification simulée puis matérielle : aucun pilotage réel avant accord spécifique.
 
 Le choix de licence du code original reste distinct pour une future redistribution. Aucun déploiement public n’est demandé.
 
-**Arrêt après livraison P2. P3 et le pilotage matériel ne sont pas commencés.**
+**Arrêt après livraison P3. P4 et le pilotage matériel ne sont pas commencés.**

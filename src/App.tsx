@@ -33,6 +33,10 @@ import { Modal } from "./workshop/Modal";
 import { ToolLibrary } from "./workshop/ToolLibrary";
 import { kindLabel, t } from "./i18n/fr";
 import { makeZip } from "./project/zip";
+import {
+  MachineWorkspace,
+  type MachineProgramInput,
+} from "./machine/MachineWorkspace";
 import "./workshop.css";
 
 type Message = {
@@ -107,6 +111,8 @@ export default function App() {
     [drop, setDrop] = useState(false);
   const [newOperationKind, setNewOperationKind] =
     useState<OperationKind>("isolation");
+  const [machineOpen, setMachineOpen] = useState(false),
+    [machinePrograms, setMachinePrograms] = useState<MachineProgramInput[]>([]);
   const filesInput = useRef<HTMLInputElement>(null),
     projectInput = useRef<HTMLInputElement>(null),
     dragDepth = useRef(0);
@@ -643,6 +649,69 @@ export default function App() {
       }
     }
   }
+  async function openMachineWorkspace() {
+    stop();
+    const ticket = job.current;
+    setBusy("package");
+    try {
+      let programs: MachineProgramInput[] = [];
+      if (current.current.operations.length) {
+        const bundle = await worker.current.run<ManufacturingPackage>({
+          type: "package",
+          project: current.current,
+        });
+        programs = bundle.programs.map((program) => {
+          const operation = current.current.operations.find(
+              (candidate) => candidate.id === program.operationId,
+            ),
+            tool = current.current.tools.find(
+              (candidate) => candidate.id === operation?.toolId,
+            );
+          return {
+            name: program.fileName,
+            text: program.gcode,
+            toolDiameter: tool?.diameter ?? 1,
+          };
+        });
+      } else if (result) {
+        programs = [
+          {
+            name: result.programName,
+            text: result.cam.gcode,
+            toolDiameter: result.cam.diameter,
+          },
+        ];
+      }
+      if (ticket !== job.current) return;
+      setMachinePrograms(programs);
+      setMachineOpen(true);
+      setBusy(null);
+      notify(
+        programs.length
+          ? `${programs.length} programme(s) chargé(s) dans la machine virtuelle.`
+          : "Espace Machine ouvert sans programme.",
+      );
+    } catch (error) {
+      if (ticket !== job.current) return;
+      setMachinePrograms(
+        result
+          ? [
+              {
+                name: result.programName,
+                text: result.cam.gcode,
+                toolDiameter: result.cam.diameter,
+              },
+            ]
+          : [],
+      );
+      setMachineOpen(true);
+      setBusy(null);
+      notify(
+        `Lot non chargé dans la machine virtuelle : ${textError(error)}`,
+        "warning",
+      );
+    }
+  }
   function resize(
     event: React.PointerEvent<HTMLDivElement>,
     side: "leftWidth" | "rightWidth",
@@ -776,6 +845,17 @@ export default function App() {
               {key === "save" && saving ? "Enregistrement…" : t(key)}
             </button>
           ))}
+          <button
+            className={machineOpen ? "machine-nav-active" : ""}
+            disabled={!!busy}
+            onClick={() =>
+              machineOpen
+                ? setMachineOpen(false)
+                : void openMachineWorkspace()
+            }
+          >
+            Machine virtuelle
+          </button>
         </div>
         <span>{t("localOnly")}</span>
       </nav>
@@ -803,12 +883,20 @@ export default function App() {
         }}
       />
       <div className="hardware-banner">
-        <span className="p1-tag">P2</span>
+        <span className="p1-tag">P3</span>
+        <span className="validated-phase" title="Jalon de fabrication validé">P2</span>
         <strong>{t("hardwareWarning")}</strong>
         <span>Aucun accès CNC · aucun palpage · aucune connexion série</span>
       </div>
+      {machineOpen && (
+        <MachineWorkspace
+          initialPrograms={machinePrograms}
+          manufacturing={project.manufacturing}
+          onClose={() => setMachineOpen(false)}
+        />
+      )}
       <div
-        className="atelier-grid"
+        className={`atelier-grid ${machineOpen ? "machine-hidden" : ""}`}
         style={
           {
             "--left-width": `${project.display.leftWidth}px`,
@@ -1515,7 +1603,7 @@ export default function App() {
           )}
         </aside>
       </div>
-      <section className="bottom-panel">
+      <section className={`bottom-panel ${machineOpen ? "machine-hidden" : ""}`}>
         <div className="section-heading">
           <h2>{t("messages")}</h2>
           <span>{t("hardwareWarning")}</span>

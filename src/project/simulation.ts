@@ -1,5 +1,9 @@
 import type { WorkshopResult } from "./model";
 export function simulationPosition(result: WorkshopResult, progress: number) {
+  if (progress >= 1) {
+    const last = result.cam.analysis.segments.at(-1);
+    return last ? { ...last.to, rapid: last.rapid } : null;
+  }
   let remaining = Math.max(0, Math.min(1, progress)) * result.estimatedSeconds;
   const segments = result.cam.analysis.segments;
   for (let i = 0; i < segments.length; i++) {

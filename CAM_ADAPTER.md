@@ -87,3 +87,9 @@ Le perçage filtre un diamètre Excellon, ordonne les points avec les fonctions 
 Chaque G-Code final est relu par `src/verification/gcode.ts`. La plaque brute et les fixations sont contrôlées sur les segments à Z négatif ; les limites et rectangles interdits intègrent le rayon nominal de l’outil. Toute alerte bloque l’export. `calculateManufacturingPackage` calcule de nouveau chaque opération et refuse le lot si un programme n’est pas exportable.
 
 `src/project/zip.ts` écrit une archive ZIP stockée, UTF-8 et CRC32 sans dépendance nouvelle. Le lot contient des fichiers séparés, les outils et les consignes manuelles de changement d’outil/référencement Z. Voir [P2_VALIDATION_REPORT.md](P2_VALIDATION_REPORT.md) et [reports/P2_GEOMETRY_RESULTS.md](reports/P2_GEOMETRY_RESULTS.md).
+
+## Extension P3 — séparation de la qualification G-Code
+
+P3 ne modifie ni l’adaptateur CAM ni les 26 fichiers TraceMill. Le nouvel analyseur `src/gcode/analyzer.ts` est placé hors de `src/cam/` et n’importe ni TraceMill, ni Clipper2, ni le postprocesseur. `src/verification/gcode.ts` conserve l’API historique et délègue au profil strict du nouvel analyseur. L’import externe emploie un profil plus large mais ses hypothèses sont visibles ; il ne réduit pas les exigences appliquées aux exports ALE.
+
+Les six programmes P2 sont passés comme texte à l’espace Machine. La simulation n’utilise donc pas un parcours CAM parallèle susceptible de diverger du fichier. Voir [GCODE_VALIDATION.md](GCODE_VALIDATION.md) et [P3_VALIDATION_REPORT.md](P3_VALIDATION_REPORT.md).

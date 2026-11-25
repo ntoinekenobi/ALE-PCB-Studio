@@ -1341,3 +1341,52 @@ pre {
     max-width: 75%;
   }
 }
+.operation-heading select {
+  min-width: 0;
+  max-width: 150px;
+  font-size: 0.78rem;
+}
+
+.stock-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem 1rem;
+}
+
+.forbidden-zone {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.5fr) repeat(4, minmax(58px, 0.7fr)) auto;
+  gap: 0.45rem;
+  align-items: end;
+  margin: 0.55rem 0;
+  padding: 0.65rem;
+  border: 1px solid #41515b;
+  border-radius: 8px;
+  background: #17242c;
+}
+
+.forbidden-zone label {
+  display: grid;
+  gap: 0.2rem;
+  color: #9fb0b9;
+  font-size: 0.78rem;
+}
+
+.forbidden-zone input {
+  min-width: 0;
+  width: 100%;
+}
+
+.layer-dot.job {
+  background: #77c9b5;
+}
+
+@media (max-width: 760px) {
+  .stock-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .forbidden-zone {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

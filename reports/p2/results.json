@@ -1,0 +1,178 @@
+{
+  "phase": "P2",
+  "date": "2026-11-25",
+  "executedAt": "2026-11-25T08:29:52.806Z",
+  "baselineCommit": "d29b09608d38f1f3dee12864d07e0f343c1ff63c",
+  "baselineTag": "alp-p1-validated",
+  "environment": {
+    "node": "v24.14.0",
+    "os": "darwin",
+    "architecture": "arm64",
+    "cpu": "Apple M6"
+  },
+  "dependenciesUnchanged": true,
+  "lockfileUnchanged": true,
+  "hardwareValidated": false,
+  "tests": {
+    "unitPassed": 73,
+    "browserProductionPassed": 21,
+    "browserDevelopmentPassed": 21
+  },
+  "sourceOutlineMm": {
+    "minX": 10,
+    "minY": 10,
+    "maxX": 70,
+    "maxY": 50
+  },
+  "mirroredBottomBoundsMm": {
+    "minX": 26.9,
+    "minY": 16.9012,
+    "maxX": 63.095,
+    "maxY": 40.223
+  },
+  "sourceBottomBoundsMm": {
+    "minX": 16.905,
+    "minY": 16.9012,
+    "maxX": 53.1,
+    "maxY": 40.223
+  },
+  "operations": [
+    {
+      "operation": "Isolation · coupon-F_Cu.gbr",
+      "kind": "isolation",
+      "tool": "Pointe V 30°",
+      "passes": 2,
+      "movements": 59,
+      "minZ": -0.1,
+      "lengthMm": 713.507910194423,
+      "estimatedSeconds": 407.6777429881416,
+      "collisions": 0,
+      "removedProtectedCopperMm2": 0,
+      "report": [
+        "Face : top",
+        "Transformation B.Cu : none",
+        "Placement XY : 0.000 / 0.000 mm",
+        "Largeur d’isolation : 0.2304 mm"
+      ]
+    },
+    {
+      "operation": "Perçage Ø0.800 mm · coupon-PTH.drl",
+      "kind": "drill",
+      "tool": "Foret PCB Ø0,8 mm",
+      "passes": 1,
+      "movements": 11,
+      "minZ": -1.7,
+      "lengthMm": 56.2,
+      "estimatedSeconds": 18.160000000000004,
+      "collisions": 0,
+      "removedProtectedCopperMm2": 0,
+      "report": [
+        "3 trou(s) Ø0.800 mm",
+        "Mouvements G0/G1 explicites ; aucun cycle fixe G81/G83."
+      ]
+    },
+    {
+      "operation": "Perçage Ø1.000 mm · coupon-PTH.drl",
+      "kind": "drill",
+      "tool": "Foret PCB Ø1 mm",
+      "passes": 1,
+      "movements": 3,
+      "minZ": -1.7,
+      "lengthMm": 13.4,
+      "estimatedSeconds": 5.5200000000000005,
+      "collisions": 0,
+      "removedProtectedCopperMm2": 0,
+      "report": [
+        "1 trou(s) Ø1.000 mm",
+        "Mouvements G0/G1 explicites ; aucun cycle fixe G81/G83."
+      ]
+    },
+    {
+      "operation": "Perçage Ø1.200 mm · coupon-PTH.drl",
+      "kind": "drill",
+      "tool": "Foret PCB Ø1,2 mm",
+      "passes": 1,
+      "movements": 3,
+      "minZ": -1.7,
+      "lengthMm": 13.4,
+      "estimatedSeconds": 5.5200000000000005,
+      "collisions": 0,
+      "removedProtectedCopperMm2": 0,
+      "report": [
+        "1 trou(s) Ø1.200 mm",
+        "Mouvements G0/G1 explicites ; aucun cycle fixe G81/G83."
+      ]
+    },
+    {
+      "operation": "Perçage Ø3.200 mm · coupon-NPTH.drl",
+      "kind": "drill",
+      "tool": "Foret PCB Ø3,2 mm",
+      "passes": 1,
+      "movements": 7,
+      "minZ": -1.7,
+      "lengthMm": 76.80000000000001,
+      "estimatedSeconds": 16.04,
+      "collisions": 0,
+      "removedProtectedCopperMm2": 0,
+      "report": [
+        "2 trou(s) Ø3.200 mm",
+        "Mouvements G0/G1 explicites ; aucun cycle fixe G81/G83."
+      ]
+    },
+    {
+      "operation": "Découpe · coupon-Edge_Cuts.gbr",
+      "kind": "cutout",
+      "tool": "Fraise cylindrique Ø1 mm",
+      "passes": 4,
+      "movements": 189,
+      "minZ": -1.7,
+      "lengthMm": 1034.7818609067865,
+      "estimatedSeconds": 598.842042398439,
+      "collisions": 0,
+      "removedProtectedCopperMm2": 0,
+      "report": [
+        "2 contour(s) compensé(s) au rayon 0.500 mm",
+        "4 passe(s) en profondeur",
+        "4 attache(s) de 3.00 mm"
+      ]
+    }
+  ],
+  "programs": [
+    {
+      "fileName": "01-isolation-coupon-f-cu-gbr-T1-SIMULATION-NON-VALIDE.nc",
+      "kind": "isolation",
+      "side": "top",
+      "tool": "Pointe V 30°"
+    },
+    {
+      "fileName": "02-percage-0-800-mm-coupon-pth-drl-T2-SIMULATION-NON-VALIDE.nc",
+      "kind": "drill",
+      "side": "top",
+      "tool": "Foret PCB Ø0,8 mm"
+    },
+    {
+      "fileName": "03-percage-1-000-mm-coupon-pth-drl-T3-SIMULATION-NON-VALIDE.nc",
+      "kind": "drill",
+      "side": "top",
+      "tool": "Foret PCB Ø1 mm"
+    },
+    {
+      "fileName": "04-percage-1-200-mm-coupon-pth-drl-T4-SIMULATION-NON-VALIDE.nc",
+      "kind": "drill",
+      "side": "top",
+      "tool": "Foret PCB Ø1,2 mm"
+    },
+    {
+      "fileName": "05-percage-3-200-mm-coupon-npth-drl-T5-SIMULATION-NON-VALIDE.nc",
+      "kind": "drill",
+      "side": "top",
+      "tool": "Foret PCB Ø3,2 mm"
+    },
+    {
+      "fileName": "06-decoupe-coupon-edge-cuts-gbr-T6-SIMULATION-NON-VALIDE.nc",
+      "kind": "cutout",
+      "side": "top",
+      "tool": "Fraise cylindrique Ø1 mm"
+    }
+  ]
+}

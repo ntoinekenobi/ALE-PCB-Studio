@@ -1,0 +1,7 @@
+id;nom;type;diametre_mm
+v30;Pointe V 30°;vbit;3.175
+drill08;Foret PCB Ø0,8 mm;drill;0.800
+drill10;Foret PCB Ø1 mm;drill;1.000
+drill12;Foret PCB Ø1,2 mm;drill;1.200
+drill32;Foret PCB Ø3,2 mm;drill;3.200
+endmill1;Fraise cylindrique Ø1 mm;endmill;1.000

@@ -1,5 +1,7 @@
 import {
   DEFAULT_DISPLAY,
+  DEFAULT_MANUFACTURING,
+  DEFAULT_PARAMS,
   type DisplayPrefs,
   type Layer,
   type Machining,
@@ -60,12 +62,30 @@ export function validateTool(value: unknown): ToolProfile {
 }
 export function validateParams(value: unknown): Machining {
   const p = obj(value);
-  const passes = num(p.passes, 1, 4);
+  const passes = num(p.passes ?? DEFAULT_PARAMS.passes, 1, 4);
+  const tabCount = num(p.tabCount ?? DEFAULT_PARAMS.tabCount, 0, 12);
   if (!Number.isInteger(passes)) fail("Nombre de passes entier requis");
+  if (!Number.isInteger(tabCount)) fail("Nombre d’attaches entier requis");
   return {
-    depth: num(p.depth, 0.01, 0.3),
+    depth: num(p.depth, 0.01, 5),
     passes,
-    width: num(p.width, 0, 3),
+    width: num(p.width ?? DEFAULT_PARAMS.width, 0, 10),
+    stepDown: num(p.stepDown ?? DEFAULT_PARAMS.stepDown, 0.05, 2),
+    targetDiameter: num(
+      p.targetDiameter ?? DEFAULT_PARAMS.targetDiameter,
+      0.1,
+      10,
+    ),
+    tabCount,
+    tabWidth: num(p.tabWidth ?? DEFAULT_PARAMS.tabWidth, 0.5, 20),
+    tabHeight: num(p.tabHeight ?? DEFAULT_PARAMS.tabHeight, 0.1, 2),
+    clearMargin: num(p.clearMargin ?? DEFAULT_PARAMS.clearMargin, 0, 20),
+    stepOver: num(p.stepOver ?? DEFAULT_PARAMS.stepOver, 0.05, 5),
+    cutSide: one(p.cutSide ?? DEFAULT_PARAMS.cutSide, [
+      "all",
+      "inner",
+      "outer",
+    ]),
     feedXY: num(p.feedXY, 1, 1000),
     feedZ: num(p.feedZ, 1, 100),
     spindle: num(p.spindle, 1, 12000),
@@ -99,10 +119,22 @@ export function validateProject(value: unknown): Project {
   const tools = array(p.tools, 100).map(validateTool);
   const operations: Operation[] = array(p.operations, 50).map((v) => {
     const o = obj(v);
+    const layerId = str(o.layerId);
+    const layer = layers.find((candidate) => candidate.id === layerId);
     return {
       id: str(o.id),
       name: str(o.name),
-      layerId: str(o.layerId),
+      kind: one(o.kind ?? "isolation", [
+        "isolation",
+        "clear",
+        "drill",
+        "cutout",
+      ]),
+      side: one(
+        o.side ?? (layer?.kind === "bottom" ? "bottom" : "top"),
+        ["top", "bottom"],
+      ),
+      layerId,
       toolId: str(o.toolId),
       params: validateParams(o.params),
     };
@@ -126,6 +158,82 @@ export function validateProject(value: unknown): Project {
   display.leftWidth = num(d.leftWidth, 220, 480);
   display.rightWidth = num(d.rightWidth, 260, 480);
   display.speed = num(d.speed, 0.25, 8);
+  const m =
+    p.manufacturing === undefined
+      ? ({ ...DEFAULT_MANUFACTURING } as Record<string, unknown>)
+      : obj(p.manufacturing);
+  const forbiddenZones = array(
+    m.forbiddenZones ?? DEFAULT_MANUFACTURING.forbiddenZones,
+    20,
+  ).map((value) => {
+    const zone = obj(value);
+    return {
+      id: str(zone.id),
+      name: str(zone.name),
+      x: num(zone.x, -1000, 1000),
+      y: num(zone.y, -1000, 1000),
+      width: num(zone.width, 0.1, 1000),
+      height: num(zone.height, 0.1, 1000),
+    };
+  });
+  unique(forbiddenZones);
+  const mirrorAxis =
+    m.mirrorAxisX === null || m.mirrorAxisX === undefined
+      ? null
+      : num(m.mirrorAxisX, -1000, 1000);
+  const manufacturing = {
+    stockConfigured:
+      typeof m.stockConfigured === "boolean"
+        ? m.stockConfigured
+        : DEFAULT_MANUFACTURING.stockConfigured,
+    stockWidth: num(
+      m.stockWidth ?? DEFAULT_MANUFACTURING.stockWidth,
+      1,
+      1000,
+    ),
+    stockHeight: num(
+      m.stockHeight ?? DEFAULT_MANUFACTURING.stockHeight,
+      1,
+      1000,
+    ),
+    stockThickness: num(
+      m.stockThickness ?? DEFAULT_MANUFACTURING.stockThickness,
+      0.1,
+      20,
+    ),
+    copperThickness: num(
+      m.copperThickness ?? DEFAULT_MANUFACTURING.copperThickness,
+      0.001,
+      1,
+    ),
+    stockOriginX: num(
+      m.stockOriginX ?? DEFAULT_MANUFACTURING.stockOriginX,
+      -1000,
+      1000,
+    ),
+    stockOriginY: num(
+      m.stockOriginY ?? DEFAULT_MANUFACTURING.stockOriginY,
+      -1000,
+      1000,
+    ),
+    placementX: num(
+      m.placementX ?? DEFAULT_MANUFACTURING.placementX,
+      -1000,
+      1000,
+    ),
+    placementY: num(
+      m.placementY ?? DEFAULT_MANUFACTURING.placementY,
+      -1000,
+      1000,
+    ),
+    zOrigin: one(m.zOrigin ?? DEFAULT_MANUFACTURING.zOrigin, ["copper-top"]),
+    bottomTransform: one(
+      m.bottomTransform ?? DEFAULT_MANUFACTURING.bottomTransform,
+      ["none", "mirror-x"],
+    ),
+    mirrorAxisX: mirrorAxis,
+    forbiddenZones,
+  } as const;
   const selectedOperation =
     typeof p.selectedOperation === "string"
       ? p.selectedOperation
@@ -144,6 +252,7 @@ export function validateProject(value: unknown): Project {
     operations,
     selectedOperation,
     display,
+    manufacturing,
   };
 }
 export function decodeProject(text: string): Project {

@@ -72,11 +72,24 @@ export const TEST_MACHINE: MachineProfile = {
 
 export function calculate(request: Omit<CamRequest,'id'>): CamResult {
   const start=performance.now()
-  const parsed=parseCopper(request.gerber)
-  const drills=request.drills.flatMap(f=>parseDrill(f).drills!.holes)
+  const rawParsed=parseCopper(request.gerber)
+  const transform=request.transform
+  const matrix: [number,number,number,number,number,number]=transform
+    ? transform.mirrorX
+      ? [-1,0,0,1,2*transform.axisX+transform.offsetX,transform.offsetY]
+      : [1,0,0,1,transform.offsetX,transform.offsetY]
+    : [1,0,0,1,0,0]
+  const mapPoint=<T extends {x:number;y:number}>(p:T):T=>({
+    ...p,
+    x:matrix[0]*p.x+matrix[2]*p.y+matrix[4],
+    y:matrix[1]*p.x+matrix[3]*p.y+matrix[5],
+  } as T)
+  const geometry=transformPolygonSet(matrix,rawParsed.geometry)
+  const parsed={...rawParsed,geometry,bbox:polygonSetBBox(geometry)}
+  const drills=request.drills.flatMap(f=>parseDrill(f).drills!.holes.map(mapPoint))
   const tool=makeVBit(request.tool),diameter=effectiveCutWidth(tool,request.tool.depth)
   const settings=request.machining
-  if(settings && (!Object.values(settings).every(Number.isFinite)||settings.feedXY<1||settings.feedXY>1000||settings.feedZ<1||settings.feedZ>100||settings.spindle<1||settings.spindle>12000||settings.safeZ<0.5||settings.safeZ>10)) throw new Error('Paramètres d’usinage hors domaine logiciel')
+  if(settings && (![settings.feedXY,settings.feedZ,settings.spindle,settings.safeZ].every(Number.isFinite)||settings.feedXY<1||settings.feedXY>1000||settings.feedZ<1||settings.feedZ>100||settings.spindle<1||settings.spindle>12000||settings.safeZ<0.5||settings.safeZ>10)) throw new Error('Paramètres d’usinage hors domaine logiciel')
   if(settings) tool.feeds={...tool.feeds,feedXY:settings.feedXY,feedZ:settings.feedZ,spindleRpm:settings.spindle}
   const machine=settings?{...TEST_MACHINE,safeZ:settings.safeZ,travelZ:settings.safeZ,toolChangeZ:settings.safeZ}:TEST_MACHINE
   const bb=polygonSetBBox(parsed.geometry),dx=request.sourceCoordinates?0:5-bb.minX,dy=request.sourceCoordinates?0:5-bb.minY

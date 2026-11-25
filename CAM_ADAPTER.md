@@ -75,3 +75,15 @@ En mode P1, les géométries de couches sont conservées dans leur repère sourc
 La comparaison du cuivre utilise les fonctions existantes `strokePaths`, `union` et `difference` de la bibliothèque retenue, sans nouveau moteur de booléens. Une aire de cuivre protégé théoriquement retirée supérieure à 0,0001 mm² bloque aussi l’export. Cette comparaison n’est pas indépendante de Clipper ; le contrôle analytique des distances, lui, reste indépendant et obligatoire.
 
 Le worker P1 est distinct du laboratoire historique. L’import et le calcul sont annulables et limités à 30 secondes ; les résultats périmés ne sont pas retenus. Les projets persistés ne contiennent jamais de résultats CAM. Voir [P1_VALIDATION_REPORT.md](P1_VALIDATION_REPORT.md) pour les preuves et restrictions.
+
+## Extension P2 — fabrication simple face simulée
+
+P2 conserve les 26 fichiers vendor et les versions P1 sans modification. `src/cam/workshop-adapter.ts` construit quatre familles d’opérations derrière les contrats ALE : isolation, dégagement, perçage et découpe. Les transformations sont appliquées sur des copies de la géométrie ; le contenu Gerber/Excellon source reste inchangé.
+
+La transformation de face est explicite : miroir X, axe, déplacement X et déplacement Y. B.Cu n’est jamais automatiquement inversée d’après son nom. L’opération porte sa face et le projet porte le choix `none` ou `mirror-x`. Cuivre, perçages et contours utilisent le même repère et le même placement. Ce mécanisme qualifie le calcul d’une face indépendante, pas le retournement physique d’un PCB double face.
+
+Le perçage filtre un diamètre Excellon, ordonne les points avec les fonctions pures retenues et produit des retraits/plongées G0/G1. Le profil de post-traitement désactive cycles fixes, arcs et changements d’outil automatiques. La découpe assemble les segments fermés Edge.Cuts, classe intérieur/extérieur, applique l’offset du rayon, génère les niveaux Z et relève localement le contour extérieur aux attaches. Le dégagement soustrait une marge autour du cuivre puis produit des offsets concentriques.
+
+Chaque G-Code final est relu par `src/verification/gcode.ts`. La plaque brute et les fixations sont contrôlées sur les segments à Z négatif ; les limites et rectangles interdits intègrent le rayon nominal de l’outil. Toute alerte bloque l’export. `calculateManufacturingPackage` calcule de nouveau chaque opération et refuse le lot si un programme n’est pas exportable.
+
+`src/project/zip.ts` écrit une archive ZIP stockée, UTF-8 et CRC32 sans dépendance nouvelle. Le lot contient des fichiers séparés, les outils et les consignes manuelles de changement d’outil/référencement Z. Voir [P2_VALIDATION_REPORT.md](P2_VALIDATION_REPORT.md) et [reports/P2_GEOMETRY_RESULTS.md](reports/P2_GEOMETRY_RESULTS.md).

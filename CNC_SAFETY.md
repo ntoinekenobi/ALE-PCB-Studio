@@ -1,6 +1,6 @@
 # Sécurité CNC et règles de fonctionnement
 
-> Mise à jour P1, 24/11/2026 : ALP-0B a été validée et P1 autorisée puis livrée. Ce document conserve la spécification/l’étude initiale ; les fonctions exécutées, tests, captures et limites actuelles sont dans [P1_VALIDATION_REPORT.md](P1_VALIDATION_REPORT.md). Aucun pilotage matériel n’a commencé.
+> Mise à jour P2, 25/11/2026 : la fabrication simple face est simulée et exportée en programmes séparés, mais aucun pilotage matériel n’a commencé. Résultats et limites : [P2_VALIDATION_REPORT.md](P2_VALIDATION_REPORT.md).
 
 
 24 novembre 2026 — exigences de conception et protocole de qualification futur. **Aucune étape matérielle ci-dessous n’a été exécutée en phase 0.** Les commandes citées servent à spécifier le logiciel ; ce document n’est pas un programme à envoyer à la CNC.

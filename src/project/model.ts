@@ -44,17 +44,51 @@ export interface Machining {
   depth: number;
   passes: number;
   width: number;
+  stepDown: number;
+  targetDiameter: number;
+  tabCount: number;
+  tabWidth: number;
+  tabHeight: number;
+  clearMargin: number;
+  stepOver: number;
+  cutSide: "all" | "inner" | "outer";
   feedXY: number;
   feedZ: number;
   spindle: number;
   safeZ: number;
 }
+export type OperationKind = "isolation" | "clear" | "drill" | "cutout";
 export interface Operation {
   id: string;
   name: string;
+  kind: OperationKind;
+  side: "top" | "bottom";
   layerId: string;
   toolId: string;
   params: Machining;
+}
+export interface ForbiddenZone {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export interface ManufacturingSetup {
+  stockConfigured: boolean;
+  stockWidth: number;
+  stockHeight: number;
+  stockThickness: number;
+  copperThickness: number;
+  stockOriginX: number;
+  stockOriginY: number;
+  placementX: number;
+  placementY: number;
+  zOrigin: "copper-top";
+  bottomTransform: "none" | "mirror-x";
+  mirrorAxisX: number | null;
+  forbiddenZones: ForbiddenZone[];
 }
 export interface DisplayPrefs {
   grid: boolean;
@@ -77,6 +111,7 @@ export interface Project {
   operations: Operation[];
   selectedOperation: string;
   display: DisplayPrefs;
+  manufacturing: ManufacturingSetup;
 }
 export interface ImportIssue {
   file: string;
@@ -89,6 +124,9 @@ export interface ImportResult {
 }
 export interface WorkshopResult {
   cam: CamResult;
+  operationId: string;
+  operationKind: OperationKind;
+  programName: string;
   preserved: CopperPolygon[];
   swept: CopperPolygon[];
   removedArea: number;
@@ -97,16 +135,57 @@ export interface WorkshopResult {
   length: number;
   estimatedSeconds: number;
   rapidSeconds: number;
+  geometryReport: string[];
+}
+export interface ManufacturingProgram {
+  operationId: string;
+  operationName: string;
+  kind: OperationKind;
+  side: "top" | "bottom";
+  toolId: string;
+  toolName: string;
+  fileName: string;
+  gcode: string;
+  exportAllowed: boolean;
+  warnings: string[];
+}
+export interface ManufacturingPackage {
+  programs: ManufacturingProgram[];
+  report: string;
+  toolList: string;
 }
 export const uid = () => crypto.randomUUID();
 export const DEFAULT_PARAMS: Machining = {
   depth: 0.1,
   passes: 1,
   width: 0.15,
+  stepDown: 0.5,
+  targetDiameter: 0.8,
+  tabCount: 4,
+  tabWidth: 3,
+  tabHeight: 0.4,
+  clearMargin: 1,
+  stepOver: 0.5,
+  cutSide: "all",
   feedXY: 100,
   feedZ: 30,
   spindle: 10000,
   safeZ: 5,
+};
+export const DEFAULT_MANUFACTURING: ManufacturingSetup = {
+  stockConfigured: false,
+  stockWidth: 100,
+  stockHeight: 80,
+  stockThickness: 1.6,
+  copperThickness: 0.035,
+  stockOriginX: 0,
+  stockOriginY: 0,
+  placementX: 0,
+  placementY: 0,
+  zOrigin: "copper-top",
+  bottomTransform: "none",
+  mirrorAxisX: null,
+  forbiddenZones: [],
 };
 export const DEFAULT_DISPLAY: DisplayPrefs = {
   grid: true,
@@ -159,6 +238,42 @@ export function seedTools(): ToolProfile[] {
       spindle: 10000,
       example: true,
     },
+    {
+      id: "drill10",
+      name: "Foret PCB Ø1 mm",
+      kind: "drill",
+      angle: 118,
+      tipDiameter: 0,
+      diameter: 1,
+      feedXY: 100,
+      feedZ: 30,
+      spindle: 10000,
+      example: true,
+    },
+    {
+      id: "drill12",
+      name: "Foret PCB Ø1,2 mm",
+      kind: "drill",
+      angle: 118,
+      tipDiameter: 0,
+      diameter: 1.2,
+      feedXY: 100,
+      feedZ: 30,
+      spindle: 10000,
+      example: true,
+    },
+    {
+      id: "drill32",
+      name: "Foret PCB Ø3,2 mm",
+      kind: "drill",
+      angle: 118,
+      tipDiameter: 0,
+      diameter: 3.2,
+      feedXY: 100,
+      feedZ: 30,
+      spindle: 10000,
+      example: true,
+    },
   ];
 }
 export function newProject(tools = seedTools()): Project {
@@ -173,20 +288,47 @@ export function newProject(tools = seedTools()): Project {
     operations: [],
     selectedOperation: "",
     display: { ...DEFAULT_DISPLAY },
+    manufacturing: structuredClone(DEFAULT_MANUFACTURING),
   };
 }
-export function createOperation(layer: Layer, tools: ToolProfile[]): Operation {
+export function createOperation(
+  layer: Layer,
+  tools: ToolProfile[],
+  kind: OperationKind = "isolation",
+  targetDiameter?: number,
+): Operation {
+  const wantedKind =
+    kind === "isolation" ? "vbit" : kind === "drill" ? "drill" : "endmill";
   const tool =
-    tools.find((t) => t.id === "v30") ??
-    tools.find((t) => t.kind === "vbit") ??
+    (kind === "isolation" ? tools.find((t) => t.id === "v30") : undefined) ??
+    (kind === "drill" && targetDiameter !== undefined
+      ? tools.find(
+          (t) =>
+            t.kind === "drill" &&
+            Math.abs(t.diameter - targetDiameter) < 0.005,
+        )
+      : undefined) ??
+    tools.find((t) => t.kind === wantedKind) ??
     tools[0];
+  const labels: Record<OperationKind, string> = {
+    isolation: "Isolation",
+    clear: "Dégagement cuivre",
+    drill: `Perçage Ø${(targetDiameter ?? tool?.diameter ?? 0).toFixed(3)} mm`,
+    cutout: "Découpe",
+  };
+  const depth =
+    kind === "drill" || kind === "cutout" ? 1.7 : DEFAULT_PARAMS.depth;
   return {
     id: uid(),
-    name: `Isolation · ${layer.name}`,
+    name: `${labels[kind]} · ${layer.name}`,
+    kind,
+    side: layer.kind === "bottom" ? "bottom" : "top",
     layerId: layer.id,
     toolId: tool?.id ?? "",
     params: {
       ...DEFAULT_PARAMS,
+      depth,
+      targetDiameter: targetDiameter ?? tool?.diameter ?? 0.8,
       ...(tool
         ? { feedXY: tool.feedXY, feedZ: tool.feedZ, spindle: tool.spindle }
         : {}),
@@ -206,5 +348,6 @@ export function operationFingerprint(
     })),
     operation,
     tool: project.tools.find((t) => t.id === operation.toolId),
+    manufacturing: project.manufacturing,
   });
 }

@@ -1,17 +1,47 @@
-import { calculate, parseCopper, parseDrill } from "./tracemill-adapter";
+import {
+  calculate,
+  parseCopper,
+  parseDrill,
+  TEST_MACHINE,
+} from "./tracemill-adapter";
 import {
   difference,
+  intersection,
+  offset,
+  pathArea,
   polygonSetArea,
+  rings,
   strokePaths,
   union,
+  unionPaths,
 } from "../vendor/tracemill/geometry";
+import { analyzeGcode } from "../verification/gcode";
+import { postProcess } from "../vendor/tracemill/post/postProcess";
+import {
+  APPROACH_CLEARANCE,
+  closedLoopSegment,
+  depthLevels,
+  openPathSegment,
+} from "../vendor/tracemill/toolpath/moves";
+import { orderPoints } from "../vendor/tracemill/toolpath/order";
+import type {
+  MachineProfile,
+  Path,
+  Tool,
+  Toolpath,
+  ToolpathSegment,
+} from "../vendor/tracemill/model/types";
 import type { Bounds, Point, SourceFile } from "./contracts";
 import type {
   ImportResult,
   Layer,
   LayerGeometry,
   LayerKind,
+  ManufacturingPackage,
+  ManufacturingProgram,
+  Operation,
   Project,
+  ToolProfile,
   WorkshopResult,
 } from "../project/model";
 import { parseGerberJob } from "../project/detection";
@@ -132,6 +162,602 @@ export function planPasses(
     );
   return required;
 }
+
+const P2_DISCLAIMER =
+  "ALE P2 SIMULATION UNIQUEMENT - NON VALIDE POUR UNE UTILISATION MATERIELLE";
+
+function profileTool(profile: ToolProfile, number = 1): Tool {
+  return {
+    id: profile.id,
+    number,
+    name: profile.name,
+    type:
+      profile.kind === "drill"
+        ? "drill"
+        : profile.kind === "vbit"
+          ? "vbit"
+          : "flat",
+    builtIn: false,
+    notes: P2_DISCLAIMER,
+    geometry: {
+      diameter: profile.diameter,
+      tipAngle: profile.kind === "vbit" ? profile.angle : undefined,
+      tipDiameter: profile.kind === "vbit" ? profile.tipDiameter : undefined,
+      pointAngle: profile.kind === "drill" ? profile.angle : undefined,
+      fluteLength: 5,
+      flutes: profile.kind === "drill" ? 2 : 2,
+    },
+    feeds: {
+      spindleRpm: profile.spindle,
+      feedXY: profile.feedXY,
+      feedZ: profile.feedZ,
+      stepDown: 0.5,
+      stepOver: 0.5,
+    },
+  };
+}
+
+function operationMachine(op: Operation): MachineProfile {
+  return {
+    ...TEST_MACHINE,
+    name: "ALE P2 - profil numérique uniquement",
+    safeZ: op.params.safeZ,
+    travelZ: op.params.safeZ,
+    toolChangeZ: op.params.safeZ,
+    customHeader: `(${P2_DISCLAIMER})`,
+    supportsCannedCycles: false,
+    supportsToolChange: false,
+    supportsArcs: false,
+  };
+}
+
+function sourceMirrorAxis(project: Project, source: Layer): number {
+  if (project.manufacturing.mirrorAxisX !== null)
+    return project.manufacturing.mirrorAxisX;
+  const outline = project.layers.find((layer) => layer.kind === "outline");
+  const parsed = outline ? parseLayer(outline) : parseLayer(source);
+  return (parsed.bounds.minX + parsed.bounds.maxX) / 2;
+}
+
+function operationTransform(project: Project, op: Operation, source: Layer) {
+  return {
+    mirrorX:
+      op.side === "bottom" &&
+      project.manufacturing.bottomTransform === "mirror-x",
+    axisX: sourceMirrorAxis(project, source),
+    offsetX: project.manufacturing.placementX,
+    offsetY: project.manufacturing.placementY,
+  };
+}
+
+function transformPoint(
+  point: Point,
+  transform: ReturnType<typeof operationTransform>,
+): Point {
+  return {
+    x:
+      (transform.mirrorX
+        ? 2 * transform.axisX - point.x
+        : point.x) + transform.offsetX,
+    y: point.y + transform.offsetY,
+  };
+}
+
+function segmentTouchesRect(
+  a: Point,
+  b: Point,
+  rect: { x: number; y: number; width: number; height: number },
+): boolean {
+  const inside = (p: Point) =>
+    p.x >= rect.x &&
+    p.x <= rect.x + rect.width &&
+    p.y >= rect.y &&
+    p.y <= rect.y + rect.height;
+  if (inside(a) || inside(b)) return true;
+  const edges: [Point, Point][] = [
+    [
+      { x: rect.x, y: rect.y },
+      { x: rect.x + rect.width, y: rect.y },
+    ],
+    [
+      { x: rect.x + rect.width, y: rect.y },
+      { x: rect.x + rect.width, y: rect.y + rect.height },
+    ],
+    [
+      { x: rect.x + rect.width, y: rect.y + rect.height },
+      { x: rect.x, y: rect.y + rect.height },
+    ],
+    [
+      { x: rect.x, y: rect.y + rect.height },
+      { x: rect.x, y: rect.y },
+    ],
+  ];
+  const cross = (p: Point, q: Point, r: Point) =>
+    (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  return edges.some(([c, d]) => {
+    const abC = cross(a, b, c),
+      abD = cross(a, b, d),
+      cdA = cross(c, d, a),
+      cdB = cross(c, d, b);
+    return abC * abD <= 0 && cdA * cdB <= 0;
+  });
+}
+
+function validateWorkspace(
+  project: Project,
+  analysis: ReturnType<typeof analyzeGcode>,
+  toolRadius = 0,
+): string[] {
+  const m = project.manufacturing,
+    warnings: string[] = [],
+    minX = m.stockOriginX,
+    minY = m.stockOriginY,
+    maxX = minX + m.stockWidth,
+    maxY = minY + m.stockHeight;
+  if (
+    m.stockConfigured &&
+    analysis.segments.some((segment) => {
+      const margin =
+        Math.min(segment.from.z, segment.to.z) < 0 ? toolRadius : 0;
+      return [segment.from, segment.to].some(
+        (point) =>
+          point.x < minX + margin ||
+          point.x > maxX - margin ||
+          point.y < minY + margin ||
+          point.y > maxY - margin,
+      );
+    })
+  )
+    warnings.push("Trajectoire hors des dimensions de la plaque brute.");
+  for (const zone of m.forbiddenZones)
+    if (
+      analysis.segments.some(
+        (segment) =>
+          Math.min(segment.from.z, segment.to.z) < 0 &&
+          segmentTouchesRect(segment.from, segment.to, {
+            x: zone.x - toolRadius,
+            y: zone.y - toolRadius,
+            width: zone.width + 2 * toolRadius,
+            height: zone.height + 2 * toolRadius,
+          }),
+      )
+    )
+      warnings.push(`Trajectoire dans la zone interdite « ${zone.name} ».`);
+  return warnings;
+}
+
+function pathLength(path: Path): number {
+  let result = 0;
+  for (let index = 0; index < path.length; index++) {
+    const a = path[index],
+      b = path[(index + 1) % path.length];
+    result += Math.hypot(b.x - a.x, b.y - a.y);
+  }
+  return result;
+}
+
+function finishResult(
+  project: Project,
+  op: Operation,
+  source: Layer,
+  toolProfile: ToolProfile,
+  toolpaths: Toolpath[],
+  board: ReturnType<typeof parseLayer>,
+  swept: ReturnType<typeof union>,
+  preserved = board.copper,
+  report: string[] = [],
+): WorkshopResult {
+  const tool = profileTool(toolProfile),
+    machine = operationMachine(op),
+    file = postProcess(toolpaths, {
+      machine,
+      tools: [tool],
+      grouping: "per-step",
+      projectName: `${project.name}-${op.name}`,
+      doubleSided: op.side === "bottom",
+      flipAxis: "x",
+      date: "P2 SIMULATION - aucune validation matérielle",
+    })[0],
+    gcode = `(${P2_DISCLAIMER})\n${file.text}`,
+    analysis = (() => {
+      try {
+        return analyzeGcode(gcode);
+      } catch (error) {
+        const line = /ligne (\d+)/.exec(
+          error instanceof Error ? error.message : String(error),
+        )?.[1];
+        const sourceLine = line ? gcode.split(/\r?\n/)[Number(line) - 1] : "";
+        throw new Error(
+          `${error instanceof Error ? error.message : String(error)}${sourceLine ? ` — « ${sourceLine} »` : ""}`,
+        );
+      }
+    })(),
+    workspaceWarnings = validateWorkspace(
+      project,
+      analysis,
+      tool.geometry.diameter / 2,
+    ),
+    bounds = board.bounds,
+    boardArea = polygonSetArea(board.copper),
+    removedArea = Math.max(0, boardArea - polygonSetArea(preserved));
+  let length = 0,
+    estimatedSeconds = 0,
+    rapidSeconds = 0;
+  for (const segment of analysis.segments) {
+    const distance = Math.hypot(
+        segment.to.x - segment.from.x,
+        segment.to.y - segment.from.y,
+        segment.to.z - segment.from.z,
+      ),
+      seconds = (distance / (segment.rapid ? 600 : segment.feed)) * 60;
+    length += distance;
+    estimatedSeconds += seconds;
+    if (segment.rapid) rapidSeconds += seconds;
+  }
+  const warnings = [
+    ...toolpaths.flatMap((path) => path.warnings),
+    ...workspaceWarnings,
+  ];
+  return {
+    operationId: op.id,
+    operationKind: op.kind,
+    programName: file.name,
+    cam: {
+      board: {
+        name: source.name,
+        copper: board.copper,
+        drills: board.drills,
+        bounds,
+        pads: 0,
+        tracks: board.strokes.length,
+        area: boardArea,
+      },
+      tool: {
+        angle: toolProfile.angle,
+        tipDiameter: toolProfile.tipDiameter,
+        depth: op.params.depth,
+        passes: op.params.passes,
+      },
+      diameter: toolProfile.diameter,
+      gcode,
+      analysis,
+      clearance: {
+        checked: analysis.segments.filter(
+          (segment) => !segment.rapid && Math.min(segment.from.z, segment.to.z) < 0,
+        ).length,
+        collisions: workspaceWarnings.length,
+        minClearance: null,
+        tolerance: 0.0001,
+      },
+      warnings,
+      problems: [],
+      exportAllowed: warnings.length === 0,
+      elapsedMs: 0,
+    },
+    preserved,
+    swept,
+    removedArea,
+    passes:
+      op.kind === "cutout"
+        ? depthLevels(op.params.depth, op.params.stepDown).length
+        : op.params.passes,
+    isolationWidth: toolProfile.diameter,
+    length,
+    estimatedSeconds,
+    rapidSeconds,
+    geometryReport: report,
+  };
+}
+
+function calculateDrilling(
+  project: Project,
+  op: Operation,
+  source: Layer,
+  tool: ToolProfile,
+): WorkshopResult {
+  if (source.kind !== "drill" || tool.kind !== "drill")
+    throw new Error("Une opération de perçage exige une couche Excellon et un foret.");
+  if (Math.abs(tool.diameter - op.params.targetDiameter) > 0.005)
+    throw new Error("Le diamètre du foret ne correspond pas au groupe de trous.");
+  const geometry = parseLayer(source),
+    transform = operationTransform(project, op, source),
+    holes = geometry.drills
+      .filter(
+        (hole) =>
+          Math.abs(hole.diameter - op.params.targetDiameter) <= 0.005,
+      )
+      .map((hole) => ({ ...hole, ...transformPoint(hole, transform) }));
+  if (!holes.length)
+    throw new Error(
+      `Aucun trou Excellon Ø${op.params.targetDiameter.toFixed(3)} mm.`,
+    );
+  const ordered = orderPoints(holes, {
+      x: project.manufacturing.stockOriginX,
+      y: project.manufacturing.stockOriginY,
+    }),
+    segments: ToolpathSegment[] = ordered.map((index) => {
+      const hole = holes[index];
+      return {
+        drill: {
+          x: hole.x,
+          y: hole.y,
+          depth: op.params.depth,
+          retract: op.params.safeZ,
+          peck: 0,
+          feed: op.params.feedZ,
+        },
+        moves: [
+          { kind: "rapid", x: hole.x, y: hole.y, z: op.params.safeZ },
+          { kind: "rapid", x: hole.x, y: hole.y, z: APPROACH_CLEARANCE },
+          {
+            kind: "plunge",
+            x: hole.x,
+            y: hole.y,
+            z: -op.params.depth,
+            feed: op.params.feedZ,
+          },
+          { kind: "retract", x: hole.x, y: hole.y, z: op.params.safeZ },
+        ],
+      };
+    }),
+    tp: Toolpath = {
+      stepId: op.id,
+      stepName: op.name,
+      stepKind: "drill",
+      side: op.side,
+      toolId: tool.id,
+      segments,
+      stats: {
+        cutLength: 0,
+        rapidLength: 0,
+        plungeCount: holes.length,
+        estimatedSeconds: 0,
+      },
+      warnings: [],
+      problems: [],
+    },
+    swept = union(
+      strokePaths(
+        holes.map((hole) => [{ x: hole.x, y: hole.y }]),
+        tool.diameter,
+      ),
+    );
+  const transformedGeometry = {
+    ...geometry,
+    drills: holes,
+    bounds: boundsOf(holes),
+  };
+  return finishResult(
+    project,
+    op,
+    source,
+    tool,
+    [tp],
+    transformedGeometry,
+    swept,
+    transformedGeometry.copper,
+    [
+      `${holes.length} trou(s) Ø${tool.diameter.toFixed(3)} mm`,
+      "Mouvements G0/G1 explicites ; aucun cycle fixe G81/G83.",
+    ],
+  );
+}
+
+function closedOutlinePaths(layer: Layer): Path[] {
+  const geometry = parseLayer(layer),
+    remaining = geometry.strokes
+      .filter((path) => path.length >= 2)
+      .map((path) => [...path]),
+    paths: Path[] = [],
+    close = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) < 0.01;
+  while (remaining.length) {
+    const path = remaining.shift()!;
+    while (!close(path[0], path[path.length - 1])) {
+      const index = remaining.findIndex(
+        (candidate) =>
+          close(path[path.length - 1], candidate[0]) ||
+          close(path[path.length - 1], candidate[candidate.length - 1]),
+      );
+      if (index < 0) break;
+      const candidate = remaining.splice(index, 1)[0];
+      if (close(path[path.length - 1], candidate[candidate.length - 1]))
+        candidate.reverse();
+      path.push(...candidate.slice(1));
+    }
+    if (!close(path[0], path[path.length - 1]))
+      throw new Error("Découpe refusée : chaque contour Edge.Cuts doit être fermé.");
+    paths.push(path.slice(0, -1));
+  }
+  if (!paths.length)
+    throw new Error("Découpe refusée : chaque contour Edge.Cuts doit être fermé.");
+  return paths;
+}
+
+function calculateCutout(
+  project: Project,
+  op: Operation,
+  source: Layer,
+  tool: ToolProfile,
+): WorkshopResult {
+  if (source.kind !== "outline" || tool.kind !== "endmill")
+    throw new Error("Une découpe exige un contour Edge.Cuts et une fraise cylindrique.");
+  const rawPaths = closedOutlinePaths(source),
+    transform = operationTransform(project, op, source),
+    transformed = rawPaths.map((path) =>
+      path.map((point) => transformPoint(point, transform)),
+    ),
+    shape = unionPaths(transformed, true),
+    compensated = offset(shape, tool.diameter / 2),
+    loops = rings(compensated).sort(
+      (a, b) => Math.abs(pathArea(b)) - Math.abs(pathArea(a)),
+    );
+  if (!loops.length) throw new Error("La compensation de découpe ne produit aucun contour.");
+  const selected = loops.filter((_, index) =>
+      op.params.cutSide === "all"
+        ? true
+        : op.params.cutSide === "outer"
+          ? index === 0
+          : index > 0,
+    ),
+    depths = depthLevels(op.params.depth, op.params.stepDown),
+    ctx = {
+      safeZ: op.params.safeZ,
+      approachZ: APPROACH_CLEARANCE,
+      feedXY: op.params.feedXY,
+      feedZ: op.params.feedZ,
+    },
+    segments = selected.map((path, index) => {
+      const total = pathLength(path),
+        lifts =
+          index === 0 && op.params.tabCount > 0
+            ? Array.from({ length: op.params.tabCount }, (_, tab) => {
+                const center = (total * (tab + 0.5)) / op.params.tabCount;
+                return {
+                  start: center - op.params.tabWidth / 2,
+                  end: center + op.params.tabWidth / 2,
+                };
+              })
+            : [];
+      return closedLoopSegment(
+        path,
+        depths,
+        ctx,
+        lifts,
+        -(project.manufacturing.stockThickness - op.params.tabHeight),
+      );
+    }),
+    tp: Toolpath = {
+      stepId: op.id,
+      stepName: op.name,
+      stepKind: "cutout",
+      side: op.side,
+      toolId: tool.id,
+      segments,
+      stats: {
+        cutLength: 0,
+        rapidLength: 0,
+        plungeCount: selected.length,
+        estimatedSeconds: 0,
+      },
+      warnings:
+        op.params.depth < project.manufacturing.stockThickness
+          ? ["Profondeur inférieure à l’épaisseur de la plaque brute."]
+          : [],
+      problems: [],
+    },
+    swept = union(strokePaths(selected, tool.diameter)),
+    geometry = parseLayer(source);
+  return finishResult(
+    project,
+    op,
+    source,
+    tool,
+    [tp],
+    geometry,
+    swept,
+    geometry.copper,
+    [
+    `${selected.length} contour(s) compensé(s) au rayon ${(
+      tool.diameter / 2
+    ).toFixed(3)} mm`,
+    `${depths.length} passe(s) en profondeur`,
+    `${op.params.tabCount} attache(s) de ${op.params.tabWidth.toFixed(2)} mm`,
+    ],
+  );
+}
+
+function calculateClearing(
+  project: Project,
+  op: Operation,
+  source: Layer,
+  tool: ToolProfile,
+): WorkshopResult {
+  if (
+    (source.kind !== "top" && source.kind !== "bottom") ||
+    tool.kind !== "endmill"
+  )
+    throw new Error("Le dégagement exige une couche cuivre et une fraise cylindrique.");
+  const outline = project.layers.find((layer) => layer.kind === "outline");
+  if (!outline) throw new Error("Le dégagement de cuivre exige un contour Edge.Cuts.");
+  const transform = operationTransform(project, op, source),
+    copperRaw = parseLayer(source),
+    copper = copperRaw.copper.map((polygon) => ({
+      outer: polygon.outer.map((point) => transformPoint(point, transform)),
+      holes: polygon.holes.map((hole) =>
+        hole.map((point) => transformPoint(point, transform)),
+      ),
+    })),
+    boardPaths = closedOutlinePaths(outline).map((path) =>
+      path.map((point) => transformPoint(point, transform)),
+    ),
+    board = unionPaths(boardPaths, true),
+    protectedCopper = offset(copper, op.params.clearMargin),
+    region = difference(board, protectedCopper);
+  let current = offset(region, -tool.diameter / 2);
+  const loops: Path[] = [];
+  for (let pass = 0; current.length && pass < 250; pass++) {
+    loops.push(...rings(current));
+    current = offset(current, -op.params.stepOver);
+  }
+  if (!loops.length) throw new Error("Aucune zone de cuivre excédentaire accessible.");
+  const transformedLoops = loops;
+  const ctx = {
+      safeZ: op.params.safeZ,
+      approachZ: APPROACH_CLEARANCE,
+      feedXY: op.params.feedXY,
+      feedZ: op.params.feedZ,
+    },
+    segments = transformedLoops.map((path) =>
+      closedLoopSegment(path, [-op.params.depth], ctx),
+    ),
+    tp: Toolpath = {
+      stepId: op.id,
+      stepName: op.name,
+      stepKind: "clear",
+      side: op.side,
+      toolId: tool.id,
+      segments,
+      stats: {
+        cutLength: 0,
+        rapidLength: 0,
+        plungeCount: segments.length,
+        estimatedSeconds: 0,
+      },
+      warnings: [],
+      problems: [],
+    },
+    swept = union(strokePaths(transformedLoops, tool.diameter)),
+    collision = polygonSetArea(intersection(swept, copper)),
+    warnings =
+      collision > 0.0001
+        ? [`Dégagement en collision avec ${collision.toFixed(6)} mm² de cuivre protégé.`]
+        : [];
+  tp.warnings.push(...warnings);
+  const geometry = {
+    ...copperRaw,
+    copper,
+    bounds: {
+      minX: Math.min(...copper.flatMap((polygon) => polygon.outer.map((p) => p.x))),
+      minY: Math.min(...copper.flatMap((polygon) => polygon.outer.map((p) => p.y))),
+      maxX: Math.max(...copper.flatMap((polygon) => polygon.outer.map((p) => p.x))),
+      maxY: Math.max(...copper.flatMap((polygon) => polygon.outer.map((p) => p.y))),
+    },
+  };
+  return finishResult(
+    project,
+    op,
+    source,
+    tool,
+    [tp],
+    geometry,
+    swept,
+    difference(copper, swept),
+    [
+      `${loops.length} boucle(s) de dégagement`,
+      `Marge cuivre protégée : ${op.params.clearMargin.toFixed(3)} mm`,
+    ],
+  );
+}
 export function calculateWorkshop(
   project: Project,
   operationId: string,
@@ -145,16 +771,19 @@ export function calculateWorkshop(
     throw new Error(
       "Identifiez toutes les couches ambiguës avant de calculer.",
     );
-  if (source.kind !== "top")
-    throw new Error(
-      "P1 : isolation du cuivre supérieur uniquement ; aucune symétrie implicite.",
-    );
   validateTool(tool);
   const p = validateParams(op.params);
+  if (op.kind === "drill") return calculateDrilling(project, op, source, tool);
+  if (op.kind === "cutout") return calculateCutout(project, op, source, tool);
+  if (op.kind === "clear") return calculateClearing(project, op, source, tool);
+  if (source.kind !== "top" && source.kind !== "bottom")
+    throw new Error("L’isolation exige une couche F.Cu ou B.Cu.");
   if (tool.kind !== "vbit")
     throw new Error(
-      "Outil enregistré, mais seuls les parcours avec pointe V sont qualifiés en P1.",
+      "Outil enregistré, mais seuls les parcours avec pointe V sont qualifiés pour l’isolation.",
     );
+  if (p.depth > 0.3)
+    throw new Error("Profondeur d’isolation hors domaine 0,01–0,30 mm.");
   const diameter =
     tool.tipDiameter + 2 * p.depth * Math.tan((tool.angle * Math.PI) / 360);
   if (diameter >= tool.diameter)
@@ -171,7 +800,13 @@ export function calculateWorkshop(
     },
     sourceCoordinates: true,
     machining: p,
+    transform: operationTransform(project, op, source),
   });
+  cam.gcode = `(${P2_DISCLAIMER})\n${cam.gcode}`;
+  cam.analysis = analyzeGcode(cam.gcode);
+  const workspaceWarnings = validateWorkspace(project, cam.analysis, diameter / 2);
+  cam.warnings.push(...workspaceWarnings);
+  if (workspaceWarnings.length) cam.exportAllowed = false;
   const cuts = cam.analysis.segments.filter(
     (s) => !s.rapid && Math.min(s.from.z, s.to.z) < 0,
   );
@@ -207,6 +842,9 @@ export function calculateWorkshop(
     if (s.rapid) rapidSeconds += seconds;
   }
   return {
+    operationId: op.id,
+    operationKind: op.kind,
+    programName: `${project.name}-${op.name}-SIMULATION-NON-VALIDE.nc`,
     cam,
     preserved,
     swept,
@@ -216,5 +854,97 @@ export function calculateWorkshop(
     length,
     estimatedSeconds,
     rapidSeconds,
+    geometryReport: [
+      `Face : ${op.side}`,
+      `Transformation B.Cu : ${project.manufacturing.bottomTransform}`,
+      `Placement XY : ${project.manufacturing.placementX.toFixed(3)} / ${project.manufacturing.placementY.toFixed(3)} mm`,
+      `Largeur d’isolation : ${(
+        diameter *
+        (1 + 0.5 * (passes - 1))
+      ).toFixed(4)} mm`,
+    ],
   };
+}
+
+export function calculateManufacturingPackage(
+  project: Project,
+): ManufacturingPackage {
+  if (!project.operations.length) throw new Error("Aucune opération à exporter.");
+  const programs: ManufacturingProgram[] = project.operations.map(
+    (operation, index) => {
+      const result = calculateWorkshop(project, operation.id),
+        tool = project.tools.find((candidate) => candidate.id === operation.toolId);
+      if (!tool) throw new Error(`Outil absent pour « ${operation.name} ».`);
+      const stem = operation.name
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/gi, "-")
+        .replace(/^-|-$/g, "")
+        .toLowerCase();
+      return {
+        operationId: operation.id,
+        operationName: operation.name,
+        kind: operation.kind,
+        side: operation.side,
+        toolId: tool.id,
+        toolName: tool.name,
+        fileName: `${String(index + 1).padStart(2, "0")}-${stem}-T${index + 1}-SIMULATION-NON-VALIDE.nc`,
+        gcode: result.cam.gcode,
+        exportAllowed: result.cam.exportAllowed,
+        warnings: [
+          ...result.cam.warnings,
+          ...result.geometryReport,
+        ],
+      };
+    },
+  );
+  const blocked = programs.filter((program) => !program.exportAllowed);
+  if (blocked.length)
+    throw new Error(
+      `Export du lot bloqué : ${blocked.map((program) => program.operationName).join(", ")}.`,
+    );
+  const used = new Map<string, { name: string; diameter: number; kind: string }>();
+  for (const operation of project.operations) {
+    const tool = project.tools.find((candidate) => candidate.id === operation.toolId);
+    if (tool)
+      used.set(tool.id, {
+        name: tool.name,
+        diameter: tool.diameter,
+        kind: tool.kind,
+      });
+  }
+  const toolList = [
+    "id;nom;type;diametre_mm",
+    ...[...used].map(
+      ([id, tool]) =>
+        `${id};${tool.name};${tool.kind};${tool.diameter.toFixed(3)}`,
+    ),
+  ].join("\n");
+  const report = [
+    "# Rapport de fabrication ALE P2",
+    "",
+    P2_DISCLAIMER,
+    "",
+    `Projet : ${project.name}`,
+    `Plaque brute : ${project.manufacturing.stockWidth} × ${project.manufacturing.stockHeight} × ${project.manufacturing.stockThickness} mm`,
+    `Cuivre : ${project.manufacturing.copperThickness} mm`,
+    `Origine : X${project.manufacturing.stockOriginX} Y${project.manufacturing.stockOriginY}, Z0 au dessus du cuivre`,
+    `Transformation B.Cu : ${project.manufacturing.bottomTransform}`,
+    "",
+    "## Ordre des opérations",
+    ...programs.map(
+      (program, index) =>
+        `${index + 1}. ${program.operationName} — ${program.toolName} — ${program.fileName}`,
+    ),
+    "",
+    "## Procédure manuelle obligatoire",
+    "- Arrêter la broche avant chaque changement d’outil.",
+    "- Charger l’outil indiqué par le fichier.",
+    "- Refaire manuellement le référencement Z0 sur le dessus du cuivre.",
+    "- Ne jamais modifier l’origine XY entre les fichiers d’une même face.",
+    "- Pour B.Cu, appliquer uniquement la transformation documentée et contrôler l’orientation sur le coupon asymétrique.",
+    "",
+    "Aucune simulation ne constitue une validation matérielle.",
+  ].join("\n");
+  return { programs, report, toolList };
 }

@@ -1,8 +1,8 @@
 # ALE PCB Studio
 
-**P1 — interface d’atelier locale livrée le 24 novembre 2026, en attente de validation.** ALP-0B a été approuvée et conservée dans le commit `4fffe2c23fa1e1591fdacd30803ae2ea330c6496`, tag `alp-0b-validated`. Le moteur TraceMill, ses 26 fichiers amont et les versions de dépendances restent figés.
+**P2 — fabrication complète de PCB simple face en simulation, livrée le 25 novembre 2026 et en attente de validation.** P1 est validée et conservée au commit `d29b09608d38f1f3dee12864d07e0f343c1ff63c`, tag `alp-p1-validated`. Le moteur TraceMill, ses 26 fichiers amont et les versions de dépendances restent figés.
 
-ALE PCB Studio prépare et simule les parcours d’isolation de PCB. Aucun compte, abonnement ou backend métier n’est requis. **Aucune connexion série, commande CNC, écriture EEPROM, broche ou palpage réel n’est disponible. Les G-Code sont non validés pour une utilisation matérielle.**
+ALE PCB Studio prépare et simule isolation, perçage, dégagement et découpe de PCB. Aucun compte, abonnement ou backend métier n’est requis. **Aucune connexion série, commande CNC, écriture EEPROM, broche ou palpage réel n’est disponible. Les G-Code sont non validés pour une utilisation matérielle.**
 
 ## Lancer l’application
 
@@ -16,20 +16,21 @@ npm run dev
 
 Ouvrir [ALE PCB Studio](http://127.0.0.1:5173/). Si un serveur du projet est déjà actif sur ce port, le réutiliser. L’installation initiale nécessite Internet ; l’application fonctionne ensuite avec ses fichiers locaux, sans requête vers un service distant. Ne pas ouvrir `index.html` en `file://`.
 
-## Utilisation P1
+## Utilisation P2
 
 1. Charger la carte de démonstration ou glisser les Gerber/Excellon dans l’atelier. Le bouton **Importer** accepte plusieurs fichiers simultanément, y compris le manifeste KiCad `.gbrjob`.
 2. Vérifier les rôles reconnus : cuivre supérieur/inférieur, perçages, contour Edge.Cuts **exporté en Gerber**. Attribuer explicitement les couches ambiguës. Un nom déjà présent remplace ce fichier dans le projet et invalide les parcours.
 3. Afficher/masquer les couches, zoomer à la molette, glisser la vue ou utiliser **Ajuster à la fenêtre**. **Mesurer une distance** utilise deux points ; Maj + glisser permet de déplacer la vue pendant la mesure. Les panneaux latéraux se redimensionnent à la souris ou au clavier sur leurs séparateurs.
-4. Sélectionner une opération, une pointe V et ses paramètres. Les avances, plongées, broche et hauteur de sécurité sont appliquées au programme de simulation. Les profils sont des **exemples non validés sur notre machine**.
-5. Calculer les trajectoires, inspecter les zones inaccessibles et comparer le cuivre protégé initial au cuivre théoriquement conservé. La largeur demandée peut augmenter le nombre de passes avec recouvrement 50 %, jusqu’à quatre. Les erreurs ne sont pas masquées et bloquent l’export.
-6. Lire/mettre en pause la simulation et régler sa vitesse. L’export ouvre un rapport d’avertissements ; le fichier téléchargé porte le suffixe `SIMULATION-NON-VALIDE.nc`.
+4. Ajouter les opérations : isolation/dégagement sur une face cuivre, perçage par diamètre ou découpe Edge.Cuts. Sélectionner l’outil et les paramètres ; les profils sont des **exemples non validés sur notre machine**.
+5. Dans **Paramètres**, déclarer le brut, son épaisseur, le placement, l’origine, le miroir B.Cu éventuel et les rectangles de fixation interdits.
+6. Calculer et simuler chaque trajectoire. Les erreurs de cuivre protégé, contour, brut ou fixation bloquent l’export.
+7. Exporter une opération seule ou le ZIP P2. Le lot contient un fichier par opération/outil, l’ordre, la liste d’outils et les consignes de changement manuel et de référencement Z0.
 
-Les coordonnées source XY sont conservées pour toutes les couches et pour l’export P1. Les unités inch sont converties en mm, sans translation, rotation ou miroir individuel. Cela garantit la conservation du repère des fichiers, pas le recalage automatique de fichiers provenant d’origines différentes. La face inférieure est affichée depuis le dessus sans miroir ; son usinage reste non qualifié.
+Les coordonnées source XY sont conservées. Le placement et le miroir X de B.Cu sont explicites et appliqués ensemble au cuivre, aux trous et au contour sans réécrire les sources. Cela garantit une transformation numérique contrôlée, pas l’alignement physique d’une fabrication double face.
 
 Pour un export KiCad, importer ensemble les fichiers cuivre, le contour Edge.Cuts exporté en Gerber, le ou les fichiers `.drl` et le `.gbrjob`. ALE accepte les coordonnées Excellon décimales de KiCad sans commentaire `FILE_FORMAT` ; les coordonnées entières à zéros supprimés exigent toujours un format explicite. Le manifeste n’est pas dessiné : ses champs `FilesAttributes/Path/FileFunction` servent à reconnaître les fichiers aux noms personnalisés. Si les fichiers ont été renommés après la génération du manifeste, attribuer leur rôle manuellement ou régénérer le lot dans KiCad.
 
-L’isolation V du cuivre supérieur est l’opération CAM disponible. Fraises cylindriques et forets peuvent être créés, modifiés, dupliqués et supprimés dans la bibliothèque ; leurs parcours de perçage/fraisage et la découpe de contour restent hors du périmètre qualifié. Les opérations sont calculées/exportées individuellement. La compensation Z reste limitée aux tests synthétiques.
+Le bouton **Charger le coupon de fabrication P2** charge un exemple KiCad asymétrique complet avec F.Cu/B.Cu, plan de masse, trois diamètres PTH, NPTH, contour intérieur et extérieur. La compensation Z reste limitée aux tests synthétiques historiques.
 
 ## Projets et outils
 
@@ -49,6 +50,7 @@ npm run report
 npx playwright install chromium
 npm run test:e2e
 npm run report:p1
+npm run report:p2
 ```
 
 Ou, avec Google Chrome déjà installé, exécuter toute la chaîne :
@@ -65,7 +67,7 @@ ALP_BROWSER_CHANNEL=chrome ALP_DEV_SERVER=1 npm run test:e2e
 
 Sous PowerShell, définir les variables séparément, par exemple `$env:ALP_BROWSER_CHANNEL = "chrome"`, puis `npm run qualify`. Windows reste une plateforme cible non exécutée dans ce rapport.
 
-**Résultats : 64 tests logiciels (39 ALP-0B + 25 P1), 18 scénarios navigateur (6 ALP-0B + 12 P1).** Les cinq G-Code historiques sont comparés à leurs SHA-256 au tag de référence. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé. `npm run preview` permet de vérifier ce build sur [le port 4173](http://127.0.0.1:4173/).
+**Résultats : 73 tests logiciels (39 ALP-0B + 25 P1 + 9 P2), 21 scénarios navigateur en production et 21 en développement.** Les cinq G-Code historiques sont comparés à leurs SHA-256 au tag de référence. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé. `npm run preview` permet de vérifier ce build sur [le port 4173](http://127.0.0.1:4173/).
 
 Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) reste accessible, avec ses six scénarios conservés. Son placement de qualification à +5 mm est explicitement indiqué dans cette ancienne interface ; l’atelier P1 utilise le repère source.
 
@@ -73,14 +75,15 @@ Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) re
 
 | Document | Contenu |
 | --- | --- |
-| [P1_VALIDATION_REPORT.md](P1_VALIDATION_REPORT.md) | Couverture P1, preuves, décisions et limites |
-| [reports/P1_GEOMETRY_RESULTS.md](reports/P1_GEOMETRY_RESULTS.md) | Mesures en coordonnées source et comparaison du cuivre |
-| [reports/p1/results.json](reports/p1/results.json) | Résultats bruts, référence Git et vérification des dépendances |
+| [P2_VALIDATION_REPORT.md](P2_VALIDATION_REPORT.md) | Couverture P2, preuves, décisions et limites |
+| [reports/P2_GEOMETRY_RESULTS.md](reports/P2_GEOMETRY_RESULTS.md) | Mesures de miroir, perçage, découpe et collisions |
+| [reports/p2/results.json](reports/p2/results.json) | Résultats bruts et vérification du jalon P1 |
+| [reports/p2/gcode](reports/p2/gcode) | Six exemples G-Code indépendants et non validés matériellement |
 | [LIMITATIONS.md](LIMITATIONS.md) | Limites actuelles du produit et de sa qualification |
 | [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) | Phases et portes de validation actualisées |
-| [CAM_ADAPTER.md](CAM_ADAPTER.md) | Adaptation du moteur, dont extension P1 |
+| [CAM_ADAPTER.md](CAM_ADAPTER.md) | Adaptation du moteur, dont extension P2 |
 | [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) | Licences, attributions et redistribution |
 
-Captures de l’application réelle : [atelier](reports/P1-desktop.png), [bibliothèque](reports/P1-tools.png), [erreurs géométriques](reports/P1-geometry-warning.png).
+Captures de l’application réelle : [lot de fabrication P2](reports/P2-manufacturing.png) et [fixation bloquante](reports/P2-stock-zones.png). Les captures P1 restent conservées dans `reports/`.
 
-Les documents d’architecture et d’audit initiaux restent disponibles : [spécification](PROJECT_SPECIFICATION.md), [audit](OPEN_SOURCE_AUDIT.md), [architecture](ARCHITECTURE.md), [sécurité](CNC_SAFETY.md), [plan de tests](TEST_PLAN.md), [rapport ALP-0B](QUALIFICATION_REPORT.md). Le code original ALE reste sans licence de redistribution choisie ; les licences tierces sont conservées. **Attendre la validation utilisateur avant toute phase de pilotage matériel.**
+Les documents d’architecture et d’audit initiaux restent disponibles : [spécification](PROJECT_SPECIFICATION.md), [audit](OPEN_SOURCE_AUDIT.md), [architecture](ARCHITECTURE.md), [sécurité](CNC_SAFETY.md), [plan de tests](TEST_PLAN.md), [rapport ALP-0B](QUALIFICATION_REPORT.md) et [rapport P1](P1_VALIDATION_REPORT.md). Le code original ALE reste sans licence de redistribution choisie ; les licences tierces sont conservées. **Attendre la validation utilisateur avant P3 et avant toute phase de pilotage matériel.**

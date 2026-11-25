@@ -1,9 +1,14 @@
-import { importLayers, calculateWorkshop } from "../cam/workshop-adapter";
+import {
+  importLayers,
+  calculateManufacturingPackage,
+  calculateWorkshop,
+} from "../cam/workshop-adapter";
 import type { Layer, Project } from "../project/model";
 self.onmessage = (
   event: MessageEvent<
     | { id: number; type: "import"; layers: Layer[] }
     | { id: number; type: "calculate"; project: Project; operationId: string }
+    | { id: number; type: "package"; project: Project }
   >,
 ) => {
   const message = event.data;
@@ -13,7 +18,9 @@ self.onmessage = (
       result:
         message.type === "import"
           ? importLayers(message.layers)
-          : calculateWorkshop(message.project, message.operationId),
+          : message.type === "package"
+            ? calculateManufacturingPackage(message.project)
+            : calculateWorkshop(message.project, message.operationId),
     });
   } catch (error) {
     self.postMessage({

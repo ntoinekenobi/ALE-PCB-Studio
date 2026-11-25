@@ -1,19 +1,20 @@
 # Feuille de route et portes de validation
 
-24 novembre 2026 — architecture ALP-0 et qualification ALP-0B validées ; P1 livrée pour revue. Les phases sont des incréments vérifiables, pas un engagement de durée. Une phase échouée revient à sa qualification ; on ne contourne pas un défaut de sécurité pour tenir un calendrier.
+25 novembre 2026 — ALP-0, ALP-0B et P1 validées ; P2 fabrication simple face livrée pour revue. Les phases sont des incréments vérifiables, pas un engagement de durée. Une phase échouée revient à sa qualification ; on ne contourne pas un défaut de sécurité pour tenir un calendrier.
 
 ## 1. État réel du projet
 
-| Élément | État après P1 |
+| Élément | État après P2 |
 | --- | --- |
 | ALP-0 et ALP-0B | Validés explicitement par l’utilisateur |
-| Référence Git | Commit `4fffe2c23fa1e1591fdacd30803ae2ea330c6496`, tag `alp-0b-validated` avant modification |
-| P1 | Atelier français, import multicouche, vue métrique, outils, IndexedDB, projets portables, simulation/export |
+| Références Git | ALP-0B : `4fffe2c` / `alp-0b-validated` ; P1 : `d29b096` / `alp-p1-validated` |
+| P1 | Validée : atelier français, import multicouche, vue métrique, outils, IndexedDB, projets portables |
+| P2 | Faces contrôlées, isolation, perçage, dégagement, découpe, brut/fixations, ZIP multi-outil |
 | Moteur et dépendances | 26 fichiers amont, versions et lockfile inchangés ; cinq exports ALP-0B bit à bit identiques |
-| Tests | 64 tests logiciels (39 historiques + 25 P1), 18 scénarios navigateur (6 historiques + 12 P1) |
+| Tests | 73 tests logiciels ; 21 scénarios navigateur en production et 21 en développement |
 | Matériel | Aucun accès série, mouvement, EEPROM, broche, palpage ou firmware |
 | Déploiement | Aucun déploiement public ni push |
-| Suite | Validation de P1 attendue ; aucun pilotage matériel autorisé |
+| Suite | Validation de P2 attendue ; P3 non démarrée ; aucun pilotage matériel autorisé |
 
 ## 2. Progression proposée
 
@@ -22,10 +23,11 @@ flowchart LR
   P0[P0 Étude] --> G0{Accord utilisateur}
   G0 --> Q[ALP-0B Validée]
   Q --> G0B{Accord P1 obtenu}
-  G0B --> P1[P1 Interface livrée]
-  P1 --> P2[P2 Import et visualisation]
-  P2 --> P3[P3 CAM et export]
-  P3 --> P4[P4 Protocole simulé]
+  G0B --> P1[P1 Interface validée]
+  P1 --> P2[P2 Fabrication simple face simulée]
+  P2 --> G2{Validation P2 attendue}
+  G2 --> P3[P3 À définir et autoriser]
+  P3 --> P4[P4 Protocole simulé éventuel]
   P4 --> G1{Accord essais matériels}
   G1 --> P5[P5 Banc GRBL et mouvements à vide]
   P5 --> P6[P6 Palpage et compensation]
@@ -53,21 +55,21 @@ Livraison effectuée : atelier React/TypeScript/Vite en français, panneaux redi
 
 **Sortie mesurée :** 39 tests historiques et 25 tests P1 ; 6 scénarios historiques et 12 scénarios P1 ; build statique et vérification des versions. Les mesures, captures réelles et restrictions sont dans [P1_VALIDATION_REPORT.md](P1_VALIDATION_REPORT.md). Forets/fraises restent des profils de bibliothèque, Edge.Cuts un contour affiché, le CAM limité à l’isolation V supérieure par opération.
 
-**Porte de revue P1 :** présenter les résultats et attendre validation. Aucun transport réel ou simulé GRBL n’a été ajouté dans cette livraison. Une autorisation matérielle future reste nécessaire et ne découle pas de l’accord P1.
+**Porte P1 franchie :** validation explicite reçue le 25 novembre 2026. Le jalon a été commité puis tagué `alp-p1-validated` avant P2.
 
-### P2 — Consolidation des imports, repères et persistance
+### P2 — Fabrication complète simple face simulée : livrée
 
-Consolider les fonctions d’import, unités, diagnostics, calques, mesure et stockage déjà livrées en P1 avec un corpus externe représentatif et des tests de conformité plus larges. Qualifier les transformations de face et migrations futures séparément. Une face cuivre choisie est usinable à ce stade conceptuel ; l’affichage de deux faces ne signifie pas double face qualifié.
+Livraison effectuée sur la branche `codex/p2-pcb-manufacturing` : F.Cu/B.Cu avec miroir explicite, isolation multi-passes, dégagement optionnel, perçage Excellon séparé par diamètre, découpe intérieure/extérieure compensée avec passes et attaches, brut/placement/origines/fixations, programmes indépendants et ZIP de fabrication simulée.
 
-**Sortie :** corpus de conformité et fichiers négatifs testés ; trou, contour, boîte englobante et polarité conformes ; aucun export possible après construction inconnue ou unité ambiguë. Sauvegarde/restauration sans modification des coordonnées et refus des versions futures inconnues. Aucun déplacement matériel.
+Le coupon KiCad asymétrique contient deux faces, plan de masse, trois diamètres PTH, NPTH et deux contours. Mesures, programmes et captures sont produits automatiquement. 73 tests logiciels et 21 scénarios navigateur passent sans modification des dépendances ni des 26 fichiers TraceMill.
 
-### P3 — CAM simple face et export GRBL
+**Porte G2 :** présenter [P2_VALIDATION_REPORT.md](P2_VALIDATION_REPORT.md), les limites et les captures ; attendre validation. Une simulation réussie n’autorise aucun usinage réel.
 
-Livrer outils V/cylindriques/forets, isolation multi-passes latérales, détection des zones non accessibles, perçage explicite, découpe avec attaches, ordre des opérations et programmes par outil. Visualisation du programme émis et simulation géométrique ; prise en charge du sous-ensemble GRBL défini.
+### P3 — À définir après validation P2
 
-Comparer indépendamment aux géométries analytiques, puis à pcb2gcode/FlatCAM Evo lorsque leurs environnements de test sont disponibles. Ne pas exiger une égalité textuelle avec un parcours différent mais correct : comparer distances, couverture et invariants.
+P3 n’est ni autorisée ni démarrée. Son périmètre sera fixé par le responsable du projet après revue de P2. Les thèmes antérieurement envisagés — corpus externe, transport GRBL simulé, qualification Windows ou amélioration CAM — ne sont pas implicitement autorisés par la livraison P2.
 
-**Sortie :** aucun empiètement sur cuivre protégé au-delà de la tolérance, aucune coordonnée invalide, commandes hors profil refusées, borne d’outil et de brut respectée ; répétabilité bit à bit des exports. Les temps annoncés restent estimatifs. Pas de port série.
+**Entrée obligatoire :** validation P2 et mission explicite. Toute activité matérielle exige en plus une autorisation distincte et les préconditions de [CNC_SAFETY.md](CNC_SAFETY.md).
 
 ### P4 — GRBL simulé et fiabilité du streaming
 
@@ -126,14 +128,14 @@ Pour chaque phase, conserver : commit ALE, versions tierces, corpus et empreinte
 | PCB change de forme après mesure | Profondeur d’isolation erronée | Fixation, mesure de répétabilité et points de contrôle P6/P7 |
 | Licence non résolue | Module non distribuable comme prévu | Notices tierces établies en ALP-0B ; licence du code original à choisir avant redistribution |
 
-## 5. Validation demandée après P1
+## 5. Validation demandée après P2
 
-L’architecture et ALP-0B sont validées ; P1 a été explicitement autorisée. La présente revue porte sur les livrables P1, leur ergonomie, leurs résultats et leurs limitations.
+ALP-0, ALP-0B et P1 sont validées. La présente revue porte sur les livrables P2, leur géométrie, leurs résultats et leurs limitations.
 
-1. Accepter l’atelier local P1 et le périmètre CAM conservé.
-2. Définir, après retour utilisateur, l’incrément suivant de consolidation logicielle.
+1. Accepter ou corriger la fabrication simple face simulée P2.
+2. Définir seulement après retour utilisateur le périmètre de P3.
 3. Conserver les portes de qualification simulée puis matérielle : aucun pilotage réel avant accord spécifique.
 
 Le choix de licence du code original reste distinct pour une future redistribution. Aucun déploiement public n’est demandé.
 
-**Arrêt après livraison P1. Aucun pilotage matériel commencé.**
+**Arrêt après livraison P2. P3 et le pilotage matériel ne sont pas commencés.**

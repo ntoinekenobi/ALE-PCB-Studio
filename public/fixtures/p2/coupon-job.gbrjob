@@ -1,0 +1,26 @@
+{
+  "Header": {
+    "GenerationSoftware": {
+      "Vendor": "KiCad",
+      "Application": "Pcbnew",
+      "Version": "9.0"
+    }
+  },
+  "FilesAttributes": [
+    {
+      "Path": "coupon-F_Cu.gbr",
+      "FileFunction": "Copper,L1,Top",
+      "FilePolarity": "Positive"
+    },
+    {
+      "Path": "coupon-B_Cu.gbr",
+      "FileFunction": "Copper,L2,Bot",
+      "FilePolarity": "Positive"
+    },
+    {
+      "Path": "coupon-Edge_Cuts.gbr",
+      "FileFunction": "Profile,NP",
+      "FilePolarity": "Positive"
+    }
+  ]
+}

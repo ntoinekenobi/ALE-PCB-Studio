@@ -314,16 +314,22 @@ describe("Adaptation CAM P1", () => {
     expect(r.isolationWidth).toBeGreaterThanOrEqual(0.3);
     expect(r.cam.exportAllowed).toBe(true);
   });
-  it("refuse outils et faces non qualifiés ainsi que couches ambiguës", () => {
+  it("refuse outils incompatibles et couches ambiguës, conserve la face inférieure explicite", () => {
     const p = project();
     p.operations[0].toolId = "endmill1";
     expect(() => calculateWorkshop(p, p.selectedOperation)).toThrow(/pointe V/);
     p.operations[0].toolId = "v30";
     p.operations[0].layerId = "1";
-    expect(() => calculateWorkshop(p, p.selectedOperation)).toThrow(
-      /supérieur/,
-    );
+    p.operations[0].side = "bottom";
+    const bottom = calculateWorkshop(p, p.selectedOperation);
+    expect(bottom.cam.board.bounds).toEqual({
+      minX: 4,
+      minY: 4,
+      maxX: 16,
+      maxY: 16,
+    });
     p.operations[0].layerId = "0";
+    p.operations[0].side = "top";
     p.layers[1].kind = "unknown";
     expect(() => calculateWorkshop(p, p.selectedOperation)).toThrow(/ambigu/);
   });

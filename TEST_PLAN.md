@@ -1,6 +1,6 @@
 # Plan de tests et de qualification
 
-> Mise à jour P1, 24/11/2026 : ALP-0B a été validée et P1 autorisée puis livrée. Ce document conserve la spécification/l’étude initiale ; les fonctions exécutées, tests, captures et limites actuelles sont dans [P1_VALIDATION_REPORT.md](P1_VALIDATION_REPORT.md). Aucun pilotage matériel n’a commencé.
+> Mise à jour P2, 25/11/2026 : P1 est validée et figée au tag `alp-p1-validated`. P2 couvre la fabrication simple face en simulation. Les preuves sont dans [P2_VALIDATION_REPORT.md](P2_VALIDATION_REPORT.md). Aucun pilotage matériel n’a commencé.
 
 
 24 novembre 2026 — phase 0. **Ce document définit des tests futurs. Aucun test applicatif, firmware ou matériel ALE n’a été exécuté pendant cette phase.** Seule la cohérence du dossier documentaire fait l’objet d’une vérification locale.
@@ -218,3 +218,19 @@ ALP-0B validée et figée avant P1 au tag `alp-0b-validated`. Les 39 contrôles 
 Un défaut IndexedDB est injecté à la deuxième écriture pour vérifier l’annulation atomique et le maintien de l’état non enregistré. La restauration recharge les sources et paramètres mais jamais un ancien parcours. Les modes développement et production sont testés avec les mêmes scénarios.
 
 Résultat : **64 tests logiciels et 18 scénarios navigateur**, plus types/build et mesures de cinq circuits en coordonnées source. Preuves, captures et limites : [P1_VALIDATION_REPORT.md](P1_VALIDATION_REPORT.md). Aucun niveau matériel T3–T5 ni protocole GRBL n’a été exécuté.
+
+## 14. Couverture exécutée en P2
+
+P2 ajoute 9 tests logiciels et 3 scénarios navigateur, tous conservés avec les suites historiques. Le coupon KiCad asymétrique exerce F.Cu/B.Cu, miroir autour d’un axe non nul, plan de masse, trois diamètres PTH, NPTH Ø3,2 mm, évidement et contour extérieur.
+
+| IDs visés | Contrôle P2 exécuté | Preuve |
+| --- | --- | --- |
+| GEO-05/06 | dimensions Edge.Cuts, miroir B.Cu, conservation du texte source | `tests/p2/manufacturing.test.ts` |
+| CAM-03/05 | isolation, dégagement et cuivre protégé | suite P2 + analyseur indépendant |
+| CAM-06 | groupes PTH Ø0,8/1,0/1,2 et NPTH Ø3,2, programmes séparés, absence G81/G83 | suite P2 + exemples `reports/p2/gcode` |
+| CAM-07 | rayon Ø1, contour intérieur/extérieur, quatre profondeurs, attaches | suite P2 + résultats géométriques |
+| CAM-09 | relecture des six programmes, bornes Z et commandes acceptées | lot P2 + analyseur ALE |
+| SAFE-05/09/11 | plaque, volume outil, fixation, export bloqué, consignes de changement/Z0 | tests logiciels et navigateur |
+| UI-01/03/04 | configuration, simulation, ZIP et diagnostics visibles | `tests/browser/p2.spec.ts` |
+
+Résultat : **73 tests logiciels, 21 scénarios navigateur en production et 21 en développement**, types, frontières et build réussis. Les zones interdites sont testées après dilatation au rayon de l’outil. Aucun niveau T3–T5, aucune communication GRBL et aucune compensation Z réelle n’ont été exécutés.

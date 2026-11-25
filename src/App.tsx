@@ -13,6 +13,8 @@ import {
   type LayerGeometry,
   type LayerKind,
   type Machining,
+  type ManufacturingPackage,
+  type OperationKind,
   type Project,
   type ToolProfile,
   type WorkshopResult,
@@ -30,6 +32,7 @@ import { BoardStage } from "./workshop/BoardStage";
 import { Modal } from "./workshop/Modal";
 import { ToolLibrary } from "./workshop/ToolLibrary";
 import { kindLabel, t } from "./i18n/fr";
+import { makeZip } from "./project/zip";
 import "./workshop.css";
 
 type Message = {
@@ -39,8 +42,33 @@ type Message = {
 };
 type Dialog = "open" | "tools" | "settings" | "export" | null;
 const textError = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const frP2Labels: Record<keyof Machining, string> = {
+  depth: "Profondeur de gravure",
+  passes: "Nombre de passes",
+  width: "Largeur d’isolation souhaitée",
+  stepDown: "Profondeur maximale par passe",
+  targetDiameter: "Diamètre Excellon",
+  tabCount: "Nombre d’attaches",
+  tabWidth: "Largeur des attaches",
+  tabHeight: "Hauteur de matière des attaches",
+  clearMargin: "Marge autour du cuivre",
+  stepOver: "Écart entre passes",
+  cutSide: "Contours à découper",
+  feedXY: "Vitesse d’avance",
+  feedZ: "Vitesse de plongée",
+  spindle: "Vitesse de broche",
+  safeZ: "Hauteur de sécurité",
+};
 function download(name: string, text: string, type = "application/json") {
   const url = URL.createObjectURL(new Blob([text], { type })),
+    a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function downloadBlob(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob),
     a = document.createElement("a");
   a.href = url;
   a.download = name;
@@ -60,7 +88,9 @@ export default function App() {
     worker = useRef(new WorkerClient());
   const [hasSaved, setHasSaved] = useState(false),
     [dirty, setDirty] = useState(false),
-    [busy, setBusy] = useState<"import" | "calculate" | null>(null),
+    [busy, setBusy] = useState<
+      "import" | "calculate" | "package" | null
+    >(null),
     [saving, setSaving] = useState(false);
   const [calculated, setCalculated] = useState<{
       fingerprint: string;
@@ -75,6 +105,8 @@ export default function App() {
   const [progress, setProgress] = useState(0),
     [playing, setPlaying] = useState(false),
     [drop, setDrop] = useState(false);
+  const [newOperationKind, setNewOperationKind] =
+    useState<OperationKind>("isolation");
   const filesInput = useRef<HTMLInputElement>(null),
     projectInput = useRef<HTMLInputElement>(null),
     dragDepth = useRef(0);
@@ -314,6 +346,69 @@ export default function App() {
       }
     }
   }
+  async function loadCoupon() {
+    if (dirty && !window.confirm(t("confirmDiscard"))) return;
+    invalidate();
+    const ticket = job.current;
+    setBusy("import");
+    try {
+      const names = [
+        "coupon-F_Cu.gbr",
+        "coupon-B_Cu.gbr",
+        "coupon-Edge_Cuts.gbr",
+        "coupon-PTH.drl",
+        "coupon-NPTH.drl",
+        "coupon-job.gbrjob",
+      ];
+      const sources = await Promise.all(
+        names.map(async (name) => {
+          const response = await fetch(
+            `${import.meta.env.BASE_URL}fixtures/p2/${name}`,
+          );
+          if (!response.ok) throw new Error("Coupon P2 indisponible");
+          return { name, text: await response.text() };
+        }),
+      );
+      const kinds = detectKinds(sources),
+        layers = sources.map((source) => ({
+          ...source,
+          id: uid(),
+          kind: kinds.get(source.name) ?? detectKind(source),
+          visible: true,
+        }));
+      if (ticket !== job.current) return;
+      const next = newProject(current.current.tools);
+      next.name = "Coupon asymétrique P2";
+      next.layers = layers;
+      next.manufacturing = {
+        ...next.manufacturing,
+        stockConfigured: true,
+        stockWidth: 90,
+        stockHeight: 70,
+        stockThickness: 1.6,
+        copperThickness: 0.035,
+      };
+      const top = layers.find((layer) => layer.kind === "top")!,
+        drill = layers.find((layer) => layer.name === "coupon-PTH.drl")!,
+        npth = layers.find((layer) => layer.name === "coupon-NPTH.drl")!,
+        outline = layers.find((layer) => layer.kind === "outline")!;
+      next.operations = [
+        createOperation(top, next.tools, "isolation"),
+        ...[0.8, 1, 1.2].map((diameter) =>
+          createOperation(drill, next.tools, "drill", diameter),
+        ),
+        createOperation(npth, next.tools, "drill", 3.2),
+        createOperation(outline, next.tools, "cutout"),
+      ];
+      next.selectedOperation = next.operations[0].id;
+      await parse(next, true, false, false);
+    } catch (error) {
+      if (ticket === job.current) {
+        setBusy(null);
+        notify(textError(error), "error");
+      }
+    }
+  }
   async function calculate(p = current.current) {
     const selected = p.operations.find((o) => o.id === p.selectedOperation);
     if (!selected) return;
@@ -437,19 +532,116 @@ export default function App() {
         : (operations[0]?.id ?? ""),
     });
   }
-  function addOperation() {
+  function addOperation(kind: OperationKind = newOperationKind) {
     const p = current.current,
-      layer = p.layers.find((l) => l.kind === "top");
+      layer = p.layers.find((candidate) =>
+        kind === "drill"
+          ? candidate.kind === "drill"
+          : kind === "cutout"
+            ? candidate.kind === "outline"
+            : candidate.kind === "top" || candidate.kind === "bottom",
+      );
     if (!layer || !p.tools.length) {
-      notify("Importez du cuivre supérieur et créez un outil.", "warning");
+      notify(
+        kind === "drill"
+          ? "Importez un fichier Excellon et créez les forets nécessaires."
+          : kind === "cutout"
+            ? "Importez Edge.Cuts en Gerber et créez une fraise cylindrique."
+            : "Importez une couche cuivre et créez un outil.",
+        "warning",
+      );
       return;
     }
-    const operation = createOperation(layer, p.tools);
+    if (kind === "drill") {
+      const operations = p.layers
+        .filter((candidate) => candidate.kind === "drill")
+        .flatMap((drillLayer) => {
+          const drillGeometry = geometry.find(
+              (item) => item.id === drillLayer.id,
+            ),
+            diameters = [
+              ...new Set(
+                (drillGeometry?.drills ?? []).map((hole) =>
+                  Number(hole.diameter.toFixed(3)),
+                ),
+              ),
+            ];
+          return diameters
+            .filter(
+              (diameter) =>
+                !p.operations.some(
+                  (operation) =>
+                    operation.kind === "drill" &&
+                    operation.layerId === drillLayer.id &&
+                    Math.abs(operation.params.targetDiameter - diameter) <
+                      0.005,
+                ),
+            )
+            .map((diameter) =>
+              createOperation(drillLayer, p.tools, "drill", diameter),
+            );
+        });
+      if (!p.layers.some((candidate) => candidate.kind === "drill")) {
+        notify("Aucun diamètre de perçage exploitable.", "warning");
+        return;
+      }
+      if (!operations.length) {
+        notify("Tous les diamètres de ce fichier ont déjà une opération.");
+        return;
+      }
+      edit((project) => ({
+        ...project,
+        operations: [...project.operations, ...operations],
+        selectedOperation: operations[0].id,
+      }));
+      return;
+    }
+    const operation = createOperation(layer, p.tools, kind);
     edit((p) => ({
       ...p,
       operations: [...p.operations, operation],
       selectedOperation: operation.id,
     }));
+  }
+  async function exportManufacturingPackage() {
+    stop();
+    const ticket = job.current;
+    setBusy("package");
+    try {
+      const bundle = await worker.current.run<ManufacturingPackage>({
+        type: "package",
+        project: current.current,
+      });
+      if (ticket !== job.current) return;
+      const projectText = encodeProject(current.current),
+        zip = makeZip([
+          ...bundle.programs.map((program) => ({
+            name: `gcode/${program.fileName}`,
+            data: program.gcode,
+          })),
+          { name: "RAPPORT_CONTROLE.md", data: bundle.report },
+          { name: "LISTE_OUTILS.csv", data: bundle.toolList },
+          { name: "projet.ale-pcb.json", data: projectText },
+          {
+            name: "AVERTISSEMENT.txt",
+            data: "SIMULATION UNIQUEMENT - G-CODE NON VALIDE POUR UNE UTILISATION MATERIELLE\n",
+          },
+        ]);
+      downloadBlob(
+        `${fileStem(current.current.name)}-P2-SIMULATION-NON-VALIDE.zip`,
+        zip,
+      );
+      setBusy(null);
+      setDialog(null);
+      notify(
+        `Lot P2 exporté : ${bundle.programs.length} programme(s), rapport et outils.`,
+      );
+    } catch (error) {
+      if (ticket === job.current) {
+        setBusy(null);
+        notify(textError(error), "error");
+      }
+    }
   }
   function resize(
     event: React.PointerEvent<HTMLDivElement>,
@@ -611,7 +803,7 @@ export default function App() {
         }}
       />
       <div className="hardware-banner">
-        <span className="p1-tag">P1</span>
+        <span className="p1-tag">P2</span>
         <strong>{t("hardwareWarning")}</strong>
         <span>Aucun accès CNC · aucun palpage · aucune connexion série</span>
       </div>
@@ -717,10 +909,22 @@ export default function App() {
           </div>
           <div className="operation-heading">
             <h3>{t("operations")}</h3>
+            <select
+              aria-label="Type de nouvelle opération"
+              value={newOperationKind}
+              onChange={(event) =>
+                setNewOperationKind(event.target.value as OperationKind)
+              }
+            >
+              <option value="isolation">Isolation</option>
+              <option value="clear">Dégagement cuivre</option>
+              <option value="drill">Perçages par diamètre</option>
+              <option value="cutout">Découpe</option>
+            </select>
             <button
               className="icon-button"
               aria-label={t("addOperation")}
-              onClick={addOperation}
+              onClick={() => addOperation()}
             >
               ＋
             </button>
@@ -738,6 +942,7 @@ export default function App() {
                   <span>{String(index + 1).padStart(2, "0")}</span>
                   <strong>{o.name}</strong>
                   <small>
+                    {o.kind} · {o.side} ·{" "}
                     {project.tools.find((t) => t.id === o.toolId)?.name ??
                       "Outil absent"}
                   </small>
@@ -774,6 +979,13 @@ export default function App() {
             <p>Une carte, quatre couches alignées, des valeurs d’essai.</p>
             <button disabled={!!busy} onClick={() => void loadDemo()}>
               Charger la carte de démonstration
+            </button>
+            <p>
+              Coupon KiCad asymétrique : deux faces, quatre diamètres et découpe
+              intérieure/extérieure.
+            </p>
+            <button disabled={!!busy} onClick={() => void loadCoupon()}>
+              Charger le coupon de fabrication P2
             </button>
           </div>
           <a className="lab-link" href="?mode=qualification">
@@ -827,6 +1039,8 @@ export default function App() {
             result={result}
             progress={progress}
             display={project.display}
+            manufacturing={project.manufacturing}
+            operation={op}
             setDisplay={display}
           />
           <section className="playback-panel">
@@ -933,7 +1147,15 @@ export default function App() {
         />
         <aside className="parameters-panel">
           <div className="section-heading">
-            <h2>Paramètres d’isolation</h2>
+            <h2>
+              {op?.kind === "drill"
+                ? "Paramètres de perçage"
+                : op?.kind === "cutout"
+                  ? "Paramètres de découpe"
+                  : op?.kind === "clear"
+                    ? "Dégagement du cuivre"
+                    : "Paramètres d’isolation"}
+            </h2>
           </div>
           {op ? (
             <>
@@ -954,21 +1176,39 @@ export default function App() {
                 </select>
               </label>
               <label className="field">
-                Couche cuivre
+                Couche source
                 <select
                   aria-label="Couche de l’opération"
                   value={op.layerId}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextLayer = project.layers.find(
+                      (layer) => layer.id === e.target.value,
+                    );
                     edit((p) => ({
                       ...p,
                       operations: p.operations.map((o) =>
-                        o.id === op.id ? { ...o, layerId: e.target.value } : o,
+                        o.id === op.id
+                          ? {
+                              ...o,
+                              layerId: e.target.value,
+                              side:
+                                nextLayer?.kind === "bottom"
+                                  ? "bottom"
+                                  : o.side,
+                            }
+                          : o,
                       ),
-                    }))
-                  }
+                    }));
+                  }}
                 >
                   {project.layers
-                    .filter((l) => l.kind === "top" || l.kind === "bottom")
+                    .filter((layer) =>
+                      op.kind === "drill"
+                        ? layer.kind === "drill"
+                        : op.kind === "cutout"
+                          ? layer.kind === "outline"
+                          : layer.kind === "top" || layer.kind === "bottom",
+                    )
                     .map((l) => (
                       <option key={l.id} value={l.id}>
                         {l.name}
@@ -976,6 +1216,54 @@ export default function App() {
                     ))}
                 </select>
               </label>
+              <label className="field">
+                Face d’usinage
+                <select
+                  aria-label="Face d’usinage"
+                  value={op.side}
+                  onChange={(event) =>
+                    edit((p) => ({
+                      ...p,
+                      operations: p.operations.map((operation) =>
+                        operation.id === op.id
+                          ? {
+                              ...operation,
+                              side: event.target.value as "top" | "bottom",
+                            }
+                          : operation,
+                      ),
+                    }))
+                  }
+                >
+                  <option value="top">Dessus · F.Cu</option>
+                  <option value="bottom">Dessous · B.Cu</option>
+                </select>
+              </label>
+              {op.side === "bottom" && (
+                <label className="field">
+                  Transformation de la face inférieure
+                  <select
+                    aria-label="Transformation B.Cu"
+                    value={project.manufacturing.bottomTransform}
+                    onChange={(event) =>
+                      edit((p) => ({
+                        ...p,
+                        manufacturing: {
+                          ...p.manufacturing,
+                          bottomTransform: event.target.value as
+                            | "none"
+                            | "mirror-x",
+                        },
+                      }))
+                    }
+                  >
+                    <option value="none">Aucune transformation</option>
+                    <option value="mirror-x">
+                      Miroir X explicite autour du contour
+                    </option>
+                  </select>
+                </label>
+              )}
               <label className="field">
                 {t("tool")}
                 <select
@@ -1004,14 +1292,23 @@ export default function App() {
                     }));
                   }}
                 >
-                  {project.tools.map((v) => (
+                  {project.tools
+                    .filter((candidate) =>
+                      op.kind === "isolation"
+                        ? true
+                        : op.kind === "drill"
+                          ? candidate.kind === "drill"
+                          : candidate.kind === "endmill",
+                    )
+                    .map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.name}
                     </option>
-                  ))}
+                    ))}
                 </select>
               </label>
               <p className="example-label">{t("example")}</p>
+              {op.kind === "isolation" && (
               <fieldset disabled={busy === "import"}>
                 <legend>Géométrie de l’outil</legend>
                 <div className="paired-fields">
@@ -1045,27 +1342,82 @@ export default function App() {
                   <code>D = d + 2h × tan(α / 2)</code>
                 </div>
               </fieldset>
+              )}
               <fieldset disabled={busy === "import"}>
-                <legend>Gravure</legend>
-                {(
-                  [
-                    "depth",
-                    "passes",
-                    "width",
-                    "feedXY",
-                    "feedZ",
-                    "spindle",
-                    "safeZ",
-                  ] as const
-                ).map((key) => (
+                <legend>
+                  {op.kind === "drill"
+                    ? `Perçage Ø${params.targetDiameter.toFixed(3)} mm`
+                    : op.kind === "cutout"
+                      ? "Découpe compensée"
+                      : op.kind === "clear"
+                        ? "Dégagement"
+                        : "Gravure"}
+                </legend>
+                {((
+                  op.kind === "isolation"
+                    ? [
+                        "depth",
+                        "passes",
+                        "width",
+                        "feedXY",
+                        "feedZ",
+                        "spindle",
+                        "safeZ",
+                      ]
+                    : op.kind === "drill"
+                      ? [
+                          "targetDiameter",
+                          "depth",
+                          "feedZ",
+                          "spindle",
+                          "safeZ",
+                        ]
+                      : op.kind === "cutout"
+                        ? [
+                            "depth",
+                            "stepDown",
+                            "tabCount",
+                            "tabWidth",
+                            "tabHeight",
+                            "feedXY",
+                            "feedZ",
+                            "spindle",
+                            "safeZ",
+                          ]
+                        : [
+                            "depth",
+                            "clearMargin",
+                            "stepOver",
+                            "feedXY",
+                            "feedZ",
+                            "spindle",
+                            "safeZ",
+                          ]
+                ) as (keyof Machining)[]).map((key) => (
                   <label className="field compact-field" key={key}>
-                    <span>{t(key)}</span>
+                    <span>
+                      {frP2Labels[key]}
+                    </span>
                     <div className="number-field">
                       <input
-                        aria-label={t(key)}
+                        aria-label={
+                          frP2Labels[key]
+                        }
                         type="number"
-                        step={key === "passes" || key === "spindle" ? 1 : 0.01}
-                        value={Number.isNaN(params[key]) ? "" : params[key]}
+                        step={
+                          key === "passes" ||
+                          key === "spindle" ||
+                          key === "tabCount"
+                            ? 1
+                            : 0.01
+                        }
+                        readOnly={key === "targetDiameter"}
+                        value={
+                          typeof params[key] === "number" &&
+                          !Number.isNaN(params[key])
+                            ? params[key]
+                            : ""
+                        }
                         onChange={(e) =>
                           updateParams(key, e.target.valueAsNumber)
                         }
@@ -1075,7 +1427,7 @@ export default function App() {
                           ? "tr/min"
                           : key === "feedXY" || key === "feedZ"
                             ? "mm/min"
-                            : key === "passes"
+                            : key === "passes" || key === "tabCount"
                               ? ""
                               : "mm"}
                       </span>
@@ -1083,9 +1435,46 @@ export default function App() {
                   </label>
                 ))}
               </fieldset>
+              {op.kind === "cutout" && (
+                <label className="field">
+                  Contours à découper
+                  <select
+                    aria-label="Contours à découper"
+                    value={params.cutSide}
+                    onChange={(event) =>
+                      edit((p) => ({
+                        ...p,
+                        operations: p.operations.map((operation) =>
+                          operation.id === op.id
+                            ? {
+                                ...operation,
+                                params: {
+                                  ...operation.params,
+                                  cutSide: event.target.value as
+                                    | "all"
+                                    | "inner"
+                                    | "outer",
+                                },
+                              }
+                            : operation,
+                        ),
+                      }))
+                    }
+                  >
+                    <option value="all">Intérieurs puis extérieur</option>
+                    <option value="inner">Intérieurs uniquement</option>
+                    <option value="outer">Extérieur uniquement</option>
+                  </select>
+                </label>
+              )}
               <p className="muted small">
-                Recouvrement 50 %. La largeur peut augmenter le nombre de
-                passes, jusqu’à 4. Marge numérique : 0,015 mm.
+                {op.kind === "drill"
+                  ? "Un programme indépendant est produit pour ce diamètre. GRBL : G0/G1 explicites, sans G81/G83."
+                  : op.kind === "cutout"
+                    ? "Compensation du rayon, passes en profondeur et attaches uniquement sur le contour extérieur."
+                    : op.kind === "clear"
+                      ? "Dégagement concentrique optionnel hors de la marge de cuivre protégée."
+                      : "Recouvrement 50 %. La largeur peut augmenter le nombre de passes, jusqu’à 4. Marge numérique : 0,015 mm."}
               </p>
               <button
                 className="primary full-width"
@@ -1267,7 +1656,7 @@ export default function App() {
         </Modal>
       )}
       {dialog === "settings" && (
-        <Modal title={t("settings")} close={() => setDialog(null)}>
+        <Modal title={t("settings")} close={() => setDialog(null)} wide>
           <h3>{t("preferences")}</h3>
           {(["grid", "paths", "rapids", "swept", "compare"] as const).map(
             (key) => (
@@ -1285,9 +1674,202 @@ export default function App() {
             Langue : français. Thème sombre. Les préférences sont enregistrées
             avec le projet.
           </p>
+          <h3>Plaque brute et origine</h3>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={project.manufacturing.stockConfigured}
+              onChange={(event) =>
+                edit((p) => ({
+                  ...p,
+                  manufacturing: {
+                    ...p.manufacturing,
+                    stockConfigured: event.target.checked,
+                  },
+                }))
+              }
+            />
+            Activer la validation des limites de la plaque
+          </label>
+          <div className="stock-grid">
+            {(
+              [
+                ["stockWidth", "Largeur de plaque"],
+                ["stockHeight", "Hauteur de plaque"],
+                ["stockThickness", "Épaisseur de plaque"],
+                ["copperThickness", "Épaisseur du cuivre"],
+                ["stockOriginX", "Origine X"],
+                ["stockOriginY", "Origine Y"],
+                ["placementX", "Décalage PCB X"],
+                ["placementY", "Décalage PCB Y"],
+              ] as const
+            ).map(([key, label]) => (
+              <label className="field compact-field" key={key}>
+                <span>{label}</span>
+                <div className="number-field">
+                  <input
+                    aria-label={label}
+                    type="number"
+                    step={key === "copperThickness" ? 0.001 : 0.1}
+                    value={project.manufacturing[key]}
+                    onChange={(event) =>
+                      edit((p) => ({
+                        ...p,
+                        manufacturing: {
+                          ...p.manufacturing,
+                          stockConfigured: true,
+                          [key]: event.target.valueAsNumber,
+                        },
+                      }))
+                    }
+                  />
+                  <span>mm</span>
+                </div>
+              </label>
+            ))}
+          </div>
+          <label className="field">
+            Transformation B.Cu
+            <select
+              aria-label="Transformation B.Cu dans les paramètres"
+              value={project.manufacturing.bottomTransform}
+              onChange={(event) =>
+                edit((p) => ({
+                  ...p,
+                  manufacturing: {
+                    ...p.manufacturing,
+                    bottomTransform: event.target.value as
+                      | "none"
+                      | "mirror-x",
+                  },
+                }))
+              }
+            >
+              <option value="none">Aucune</option>
+              <option value="mirror-x">Miroir X explicite</option>
+            </select>
+          </label>
+          <label className="field compact-field">
+            <span>Axe X du miroir — vide = centre du contour</span>
+            <div className="number-field">
+              <input
+                aria-label="Axe X du miroir"
+                type="number"
+                step="0.1"
+                value={project.manufacturing.mirrorAxisX ?? ""}
+                placeholder="Automatique"
+                onChange={(event) =>
+                  edit((p) => ({
+                    ...p,
+                    manufacturing: {
+                      ...p.manufacturing,
+                      mirrorAxisX:
+                        event.target.value === ""
+                          ? null
+                          : event.target.valueAsNumber,
+                    },
+                  }))
+                }
+              />
+              <span>mm</span>
+            </div>
+          </label>
+          <h3>Zones interdites · fixations</h3>
+          {project.manufacturing.forbiddenZones.map((zone) => (
+            <div className="forbidden-zone" key={zone.id}>
+              <input
+                aria-label={`Nom de la zone ${zone.name}`}
+                value={zone.name}
+                onChange={(event) =>
+                  edit((p) => ({
+                    ...p,
+                    manufacturing: {
+                      ...p.manufacturing,
+                      forbiddenZones: p.manufacturing.forbiddenZones.map(
+                        (candidate) =>
+                          candidate.id === zone.id
+                            ? { ...candidate, name: event.target.value }
+                            : candidate,
+                      ),
+                    },
+                  }))
+                }
+              />
+              {(["x", "y", "width", "height"] as const).map((key) => (
+                <label key={key}>
+                  {key.toUpperCase()}
+                  <input
+                    aria-label={`${key} de la zone ${zone.name}`}
+                    type="number"
+                    step="0.1"
+                    value={zone[key]}
+                    onChange={(event) =>
+                      edit((p) => ({
+                        ...p,
+                        manufacturing: {
+                          ...p.manufacturing,
+                          forbiddenZones:
+                            p.manufacturing.forbiddenZones.map((candidate) =>
+                              candidate.id === zone.id
+                                ? {
+                                    ...candidate,
+                                    [key]: event.target.valueAsNumber,
+                                  }
+                                : candidate,
+                            ),
+                        },
+                      }))
+                    }
+                  />
+                </label>
+              ))}
+              <button
+                aria-label={`Supprimer la zone ${zone.name}`}
+                onClick={() =>
+                  edit((p) => ({
+                    ...p,
+                    manufacturing: {
+                      ...p.manufacturing,
+                      forbiddenZones:
+                        p.manufacturing.forbiddenZones.filter(
+                          (candidate) => candidate.id !== zone.id,
+                        ),
+                    },
+                  }))
+                }
+              >
+                ×
+              </button>
+            </div>
+          ))}
+          <button
+            onClick={() =>
+              edit((p) => ({
+                ...p,
+                manufacturing: {
+                  ...p.manufacturing,
+                  stockConfigured: true,
+                  forbiddenZones: [
+                    ...p.manufacturing.forbiddenZones,
+                    {
+                      id: uid(),
+                      name: `Fixation ${p.manufacturing.forbiddenZones.length + 1}`,
+                      x: 0,
+                      y: 0,
+                      width: 10,
+                      height: 10,
+                    },
+                  ],
+                },
+              }))
+            }
+          >
+            Ajouter une zone interdite
+          </button>
           <p className="notice">
-            Aucun accès matériel en P1. La compensation de hauteur reste dans
-            les tests synthétiques ; elle n’est pas appliquée ici.
+            Aucun accès matériel en P2. La compensation de hauteur reste dans
+            les tests synthétiques ; elle n’est pas appliquée ici. Z0 est le
+            dessus du cuivre.
           </p>
           <button onClick={() => setDialog("tools")}>{t("tools")}</button>
         </Modal>
@@ -1400,6 +1982,18 @@ export default function App() {
             }}
           >
             {t("confirmExport")}
+          </button>
+          <h3>Lot complet P2</h3>
+          <p>
+            Un fichier G-Code par opération et outil, plus projet, liste
+            d’outils, ordre d’usinage et rapport géométrique.
+          </p>
+          <button
+            className="full-width"
+            disabled={!!busy || !project.operations.length || !!issues.length}
+            onClick={() => void exportManufacturingPackage()}
+          >
+            Exporter le ZIP de fabrication simulée
           </button>
         </Modal>
       )}

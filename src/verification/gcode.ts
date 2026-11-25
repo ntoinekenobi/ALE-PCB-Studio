@@ -60,7 +60,7 @@ export function analyzeGcode(text: string): Analysis {
       const next = { ...pos, ...axes }
       if (next.Z === null) fail(i, 'hauteur initiale inconnue')
       const z = next.Z as number
-      if (z < -1 || z > 10) fail(i, 'Z hors enveloppe du prototype')
+      if (z < -10 || z > 10) fail(i, 'Z hors enveloppe du prototype')
       const xyChanged = (axes.X !== undefined && axes.X !== pos.X) || (axes.Y !== undefined && axes.Y !== pos.Y)
       if (motion === 0 && xyChanged && (before.Z === null || Math.min(before.Z, z) < 0.5)) fail(i, 'rapide XY trop bas')
       if (motion === 0 && z < 0) fail(i, 'rapide sous la surface')

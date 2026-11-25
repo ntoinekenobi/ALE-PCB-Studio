@@ -4,6 +4,8 @@ import type {
   DisplayPrefs,
   Layer,
   LayerGeometry,
+  ManufacturingSetup,
+  Operation,
   WorkshopResult,
 } from "../project/model";
 import { simulationPosition } from "../project/simulation";
@@ -15,6 +17,8 @@ interface Props {
   result: WorkshopResult | null;
   progress: number;
   display: DisplayPrefs;
+  manufacturing: ManufacturingSetup;
+  operation: Operation | undefined;
   setDisplay: (key: keyof DisplayPrefs, value: boolean) => void;
 }
 const colors = {
@@ -31,6 +35,8 @@ export function BoardStage({
   result,
   progress,
   display,
+  manufacturing,
+  operation,
   setDisplay,
 }: Props) {
   const host = useRef<HTMLDivElement>(null),
@@ -60,6 +66,21 @@ export function BoardStage({
         }
       : null;
   }, [geometry, layers]);
+  const mirrorAxis =
+    manufacturing.mirrorAxisX ??
+    (bounds ? (bounds.minX + bounds.maxX) / 2 : 0);
+  const displayPoint = (point: Point, layer: Layer): Point => {
+    const mirror =
+      operation?.side === "bottom" &&
+      manufacturing.bottomTransform === "mirror-x" &&
+      ["bottom", "drill", "outline"].includes(layer.kind);
+    return {
+      x:
+        (mirror ? 2 * mirrorAxis - point.x : point.x) +
+        manufacturing.placementX,
+      y: point.y + manufacturing.placementY,
+    };
+  };
   const fit = () => {
     const visual = geometry.filter(
       (g) => layers.find((l) => l.id === g.id)?.kind !== "job",
@@ -167,6 +188,30 @@ export function BoardStage({
     ctx.translate(size.w / 2, size.h / 2);
     ctx.scale(camera.scale, -camera.scale);
     ctx.translate(-camera.x, -camera.y);
+    if (manufacturing.stockConfigured) {
+      ctx.fillStyle = "#233039";
+      ctx.strokeStyle = "#8ba0aa";
+      ctx.lineWidth = 1.5 / camera.scale;
+      ctx.fillRect(
+        manufacturing.stockOriginX,
+        manufacturing.stockOriginY,
+        manufacturing.stockWidth,
+        manufacturing.stockHeight,
+      );
+      ctx.strokeRect(
+        manufacturing.stockOriginX,
+        manufacturing.stockOriginY,
+        manufacturing.stockWidth,
+        manufacturing.stockHeight,
+      );
+    }
+    for (const zone of manufacturing.forbiddenZones) {
+      ctx.fillStyle = "#ff596955";
+      ctx.strokeStyle = "#ff7783";
+      ctx.lineWidth = 1.5 / camera.scale;
+      ctx.fillRect(zone.x, zone.y, zone.width, zone.height);
+      ctx.strokeRect(zone.x, zone.y, zone.width, zone.height);
+    }
     const drawSet = (polys: CopperPolygon[], color: string, alpha = 1) => {
       ctx.fillStyle = color;
       ctx.globalAlpha = alpha;
@@ -193,16 +238,17 @@ export function BoardStage({
         ctx.setLineDash([5 / camera.scale, 3 / camera.scale]);
         for (const path of g.strokes) {
           ctx.beginPath();
-          path.forEach((v, i) =>
-            i ? ctx.lineTo(v.x, v.y) : ctx.moveTo(v.x, v.y),
-          );
+          path.map((point) => displayPoint(point, l)).forEach((v, i) =>
+              i ? ctx.lineTo(v.x, v.y) : ctx.moveTo(v.x, v.y),
+            );
           ctx.stroke();
         }
         ctx.setLineDash([]);
       } else if (l.kind === "drill") {
         for (const h of g.drills) {
+          const point = displayPoint(h, l);
           ctx.beginPath();
-          ctx.arc(h.x, h.y, h.diameter / 2, 0, Math.PI * 2);
+          ctx.arc(point.x, point.y, h.diameter / 2, 0, Math.PI * 2);
           ctx.fillStyle = "#0c161d";
           ctx.fill();
           ctx.lineWidth = 1 / camera.scale;
@@ -211,8 +257,15 @@ export function BoardStage({
         }
       } else {
         const active = result?.cam.board.name === l.name;
+        const source = display.compare && active ? result.preserved : g.copper;
+        const transformed = source.map((polygon) => ({
+          outer: polygon.outer.map((point) => displayPoint(point, l)),
+          holes: polygon.holes.map((hole) =>
+            hole.map((point) => displayPoint(point, l)),
+          ),
+        }));
         drawSet(
-          display.compare && active ? result.preserved : g.copper,
+          display.compare && active ? source : transformed,
           colors[l.kind],
           l.kind === "bottom" ? 0.65 : 1,
         );
@@ -244,7 +297,16 @@ export function BoardStage({
       }
     }
     ctx.restore();
-  }, [layers, geometry, result, display, camera, size]);
+  }, [
+    layers,
+    geometry,
+    result,
+    display,
+    camera,
+    size,
+    manufacturing,
+    operation,
+  ]);
   const toolPoint = result ? simulationPosition(result, progress) : null;
   const end = points.length === 1 ? cursor : points[1],
     distance =

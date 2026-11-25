@@ -47,6 +47,8 @@ test("P5 affiche directement la grille 20 × 20 mm de 25 points sans assistant P
   await expect(page.getByRole("button", { name: "Test 20 × 20 mm · 25 points" })).toBeVisible();
   await expect(page.getByText(/Première mise en service/)).toHaveCount(0);
   await expect(page.getByLabel("Carte de hauteur 2D").locator("circle")).toHaveCount(25);
+  await page.getByRole("button", { name: "Palper et définir Z0", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Connecter la CNC avant le palpage Z0");
 });
 
 test("P5 cartographie 25 points, affiche 2D/3D et produit un G-Code compensé analysé", async ({ page }) => {
@@ -75,7 +77,7 @@ test("P5 cartographie 25 points, affiche 2D/3D et produit un G-Code compensé an
   await page.getByRole("button", { name: "Armer les mouvements réels", exact: true }).click();
 
   const panel = page.getByRole("region", { name: "Auto-Level P5" });
-  await panel.getByText(/Broche arrêtée et zone libre/).click();
+  await panel.getByLabel("Broche arrêtée et zone libre", { exact: true }).check();
   await expect(panel.getByRole("button", { name: "Lancer la cartographie", exact: true })).toBeDisabled();
   await panel.getByRole("button", { name: "Palper et définir Z0", exact: true }).click();
   await expect(panel.getByText("Z0 contrôlé · cartographie autorisée", { exact: true })).toBeVisible();

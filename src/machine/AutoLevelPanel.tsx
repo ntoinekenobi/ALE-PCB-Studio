@@ -99,12 +99,15 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
   );
   const currentReferenceKey=JSON.stringify(settings);
   const referenceReady=referenceKey===currentReferenceKey&&snapshot.connected&&snapshot.realMotionArmed&&snapshot.positionConfirmed;
+  const referenceBlocker=!session?"Session GRBL absente":!snapshot.connected?"Connecter la CNC avant le palpage Z0":!snapshot.realMotionArmed?"Réarmer les mouvements réels après le diagnostic ou l’erreur précédente":!spindleStopped?"Cocher « Broche arrêtée et zone libre »":null;
   useEffect(()=>{if(!snapshot.connected||!snapshot.realMotionArmed||["Alarm","Error","Interrupted","Disconnected"].includes(snapshot.state))setReferenceKey(null)},[snapshot.connected,snapshot.realMotionArmed,snapshot.state]);
   const prepareReference=async()=>{
     try{
       setError("");
       if(!session)throw new Error("Session GRBL absente");
+      if(!snapshot.connected)throw new Error("Connecter la CNC avant le palpage Z0");
       if(!snapshot.realMotionArmed)throw new Error("Armer les mouvements réels avant le palpage Z0");
+      if(!spindleStopped)throw new Error("Confirmer que la broche est arrêtée et que la zone est libre");
       await session.probeZ({...settings,spindleStoppedConfirmed:spindleStopped,directCopperExperimentalConfirmed:directConfirmed});
       setReferenceKey(currentReferenceKey);
       if(autoLevel.map)onChange({map:invalidateHeightMap(autoLevel.map,"Nouveau palpage Z0 : ancienne carte invalidée"),compensatedPrograms:[]});
@@ -159,7 +162,8 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
         <label><input type="checkbox" checked={spindleStopped} onChange={event=>setSpindleStopped(event.target.checked)}/> Broche arrêtée et zone libre</label>
         <h3>Référence électrique et Z0</h3>
         <p>Placez la pointe au-dessus du cuivre, à moins de la distance de recherche. Le logiciel vérifie l’entrée, descend au contact, remonte puis définit Z0.</p>
-        <button disabled={!session||!snapshot.connected||!snapshot.realMotionArmed||!spindleStopped||progress.running} onClick={()=>void prepareReference()}>Palper et définir Z0</button>
+        {referenceBlocker&&<p className="warning">Prérequis manquant · {referenceBlocker}</p>}
+        <button disabled={progress.running} onClick={()=>void prepareReference()}>Palper et définir Z0</button>
         <p className={referenceReady?"safe":"warning"}>{referenceReady?"Z0 contrôlé · cartographie autorisée":"Palpage Z0 contrôlé requis avant la cartographie"}</p>
         <div className="map-actions"><button disabled={!session||!snapshot.connected||!snapshot.realMotionArmed||!plan||!areaWithinStock||(areaMode==="automatic"&&!program)||!referenceReady||!spindleStopped||progress.running} onClick={()=>void startMap()}>Lancer la cartographie</button><button disabled={!progress.running} onClick={()=>void session?.cancelHeightMapping()}>Interrompre</button><button disabled={!selectedPoint||!referenceReady||progress.running} onClick={()=>void remeasure()}>Remesurer le point sélectionné</button></div>
         <progress max={Math.max(1,progress.total)} value={progress.completed}/>

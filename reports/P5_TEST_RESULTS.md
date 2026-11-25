@@ -1,6 +1,6 @@
 # Résultats automatisés P5
 
-Exécution : 2026-11-25T15:52:05.281Z. Référence P4 figée : `a4cd5c1cff2c422c25e63596081c10120a58c38f`. Aucun port série physique ouvert par Codex.
+Exécution : 2026-11-25T15:57:41.467Z. Référence P4 figée : `a4cd5c1cff2c422c25e63596081c10120a58c38f`. Aucun port série physique ouvert par Codex.
 
 | Vérification | Résultat |
 | --- | ---: |

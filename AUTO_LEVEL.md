@@ -17,6 +17,8 @@
 
 Le test de répétabilité au même point reste directement accessible dans **Palpage Z simple · P4C**. Aucun assistant de mise en service ne doit être suivi.
 
+Après une erreur ou une alarme, ALE désarme volontairement les mouvements réels. Le panneau affiche alors le prérequis manquant : reconnecter si nécessaire, relancer le diagnostic et réarmer avant de retenter le palpage. Le bouton Z0 reste cliquable pour expliquer un blocage, mais aucune commande de mouvement n’est envoyée tant qu’un prérequis manque.
+
 ## Zone, sécurité et références
 
 - **Automatique** reprend les bornes XY du programme sélectionné. **Rectangle manuel** accepte min/max X et Y.

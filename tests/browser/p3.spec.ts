@@ -27,6 +27,9 @@ test("P3 analyse et simule successivement les six programmes P2", async ({ page 
   await expect(page.getByLabel("Console GRBL virtuelle")).toContainText("ok");
   await expect(page.getByText("TRANSPORT VIRTUEL UNIQUEMENT", { exact: true })).toBeVisible();
   await expect(page.getByText(/ne sont jamais un arrêt d’urgence physique/)).toBeVisible();
+  await expect(page.getByLabel("Profil machine", { exact: true })).toHaveValue("ale-cnc3018-real");
+  await expect(page.getByLabel("Profil travelX")).toHaveValue("");
+  await expect(page.getByLabel("Disponibilité du homing")).toHaveValue("false");
   await page.screenshot({ path: "reports/P3-machine-virtual.png", fullPage: true });
 });
 
@@ -69,8 +72,17 @@ test("P3 bloque les commandes externes inconnues et persiste le profil indicatif
   await expect(page.getByText("Programme bloqué", { exact: true })).toBeVisible();
   await expect(page.getByText(/UNSUPPORTED_G/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Exécuter virtuellement", exact: true })).toBeDisabled();
+  await page.getByLabel("Pas de déplacement simulé").selectOption("custom");
+  await page.getByLabel("Pas personnalisé").fill("0.25");
+  await page.getByLabel("Vitesse de déplacement simulé").fill("75");
+  await expect(page.locator(".jog-panel").getByRole("button", { name: "+0.25", exact: true }).first()).toBeVisible();
   await page.getByLabel("Profil travelX").fill("275");
   await page.getByRole("button", { name: "Enregistrer le profil", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Profil machine enregistré localement");
+  await page.getByLabel("Mode de palpage préparé").selectOption("direct-copper");
+  await expect(page.getByLabel("Épaisseur de contact")).toHaveValue("0");
+  await expect(page.getByLabel("Épaisseur de contact")).toBeDisabled();
+  await page.getByRole("button", { name: "Valider les paramètres synthétiques", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Sonde non testée matériellement");
   await page.screenshot({ path: "reports/P3-gcode-blocked.png", fullPage: true });
 });

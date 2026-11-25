@@ -1,6 +1,6 @@
 # Résultats de qualification G-Code P3
 
-Exécution : 2026-11-25T12:50:40.477Z. Référence P2 : `c43259dd094842f208bb16bcad8f425a4c73e0d8`. Analyse indépendante du générateur CAM ; aucune validation matérielle.
+Exécution : 2026-11-25T13:37:58.675Z. Référence P2 : `c43259dd094842f208bb16bcad8f425a4c73e0d8`. Analyse indépendante du générateur CAM ; aucune validation matérielle.
 
 | Programme | Outil (mm) | Lignes | États | Segments | Z min/max (mm) | Coupe (mm) | Temps théorique (s) | Erreurs |
 | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |

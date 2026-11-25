@@ -73,7 +73,7 @@ export function analyzeGcodeProgram(text: string, options: GcodeAnalyzeOptions =
   const add=(severity:DiagnosticSeverity,line:number,code:string,message:string)=>diagnostics.push({severity,line,code,message});
   const error=(line:number,code:string,message:string)=>add("error",line,code,message), warning=(line:number,code:string,message:string)=>add("warning",line,code,message);
   const factor=()=>units==="inch"?25.4:1,current=()=>pt(pos.X??0,pos.Y??0,pos.Z??0);
-  const append=(segment:Segment,mode:Motion)=>{segments.push(segment);const dx=segment.to.x-segment.from.x,dy=segment.to.y-segment.from.y,dz=segment.to.z-segment.from.z,length=Math.hypot(dx,dy,dz);if(mode!==0&&Math.min(segment.from.z,segment.to.z)<0)cutLength+=length;const vertical=Math.hypot(dx,dy)<EPS&&Math.abs(dz)>EPS,rate=segment.rapid?(options.machine?Math.min(vertical?options.machine.maxFeedZ:options.machine.maxFeedXY,3000):600):segment.feed;if(rate>0)estimatedSeconds+=length/rate*60};
+  const append=(segment:Segment,mode:Motion)=>{segments.push(segment);const dx=segment.to.x-segment.from.x,dy=segment.to.y-segment.from.y,dz=segment.to.z-segment.from.z,length=Math.hypot(dx,dy,dz);if(mode!==0&&Math.min(segment.from.z,segment.to.z)<0)cutLength+=length;const vertical=Math.hypot(dx,dy)<EPS&&Math.abs(dz)>EPS,declaredRapid=vertical?options.machine?.maxFeedZ:options.machine?.maxFeedXY,rate=segment.rapid?Math.min(declaredRapid??600,3000):segment.feed;if(rate>0)estimatedSeconds+=length/rate*60};
 
   for(let index=0;index<lines.length;index++){
     const line=index+1,source=lines[index],stripped=stripComments(source);
@@ -106,7 +106,7 @@ export function analyzeGcodeProgram(text: string, options: GcodeAnalyzeOptions =
     if(words.has("P")&&!dwell)error(line,"DWELL","P sans G4");
     if(dwell){if(words.has("X")||words.has("Y")||words.has("Z"))error(line,"DWELL_MOVE","mouvement dans une temporisation");const seconds=words.get("P")?.[0]??0;if(seconds<0||seconds>600)error(line,"DWELL_RANGE","temporisation hors domaine 0–600 s");else{dwellSeconds+=seconds;estimatedSeconds+=seconds}}
     if(words.has("F")){feed=words.get("F")![0]*factor();if(feed<=0||feed>100000)error(line,"FEED_RANGE","avance hors domaine logiciel")}
-    if(words.has("S")){spindleSpeed=words.get("S")![0];if(spindleSpeed<0||spindleSpeed>100000)error(line,"SPINDLE_RANGE","consigne de broche hors domaine logiciel");if(options.machine&&spindleSpeed>options.machine.maxSpindle)error(line,"SPINDLE_MACHINE","consigne supérieure à la limite du profil machine")}
+    if(words.has("S")){spindleSpeed=words.get("S")![0];if(spindleSpeed<0||spindleSpeed>100000)error(line,"SPINDLE_RANGE","consigne de broche hors domaine logiciel");if(options.machine?.maxSpindle!==null&&options.machine?.maxSpindle!==undefined&&spindleSpeed>options.machine.maxSpindle)error(line,"SPINDLE_MACHINE","consigne supérieure à la limite du profil machine")}
     const hasAxis=["X","Y","Z"].some(a=>words.has(a)),hasArc=["I","J","R"].some(a=>words.has(a));
     if(hasAxis||hasArc){
       if(strict&&(!unitExplicit||!distanceExplicit||!planeExplicit||!feedModeExplicit))error(line,"MODES","modes explicites G17 G21 G90 G94 requis");
@@ -130,7 +130,7 @@ export function analyzeGcodeProgram(text: string, options: GcodeAnalyzeOptions =
       }else if(beforeKnown&&(Math.abs(before.x-next.x)>EPS||Math.abs(before.y-next.y)>EPS||Math.abs(before.z-next.z)>EPS))append({from:before,to:next,rapid:active===0,line,feed},active);
       if(active!==0&&feed<=0)error(line,"FEED_MISSING","avance F non établie");if(active!==0&&spindle==="off")error(line,"SPINDLE_OFF","mouvement d’avance avec broche arrêtée");
       const xy=Math.abs(before.x-next.x)>EPS||Math.abs(before.y-next.y)>EPS,zChanged=Math.abs(before.z-next.z)>EPS,safe=options.safeZ??.5;
-      if(options.machine&&active!==0&&feed>0){if(xy&&feed>options.machine.maxFeedXY)warning(line,"FEED_XY_MACHINE","avance XY supérieure au profil machine indicatif");if(zChanged&&!xy&&feed>options.machine.maxFeedZ)error(line,"FEED_Z_MACHINE","vitesse de plongée supérieure au profil machine")}
+      if(options.machine&&active!==0&&feed>0){if(xy&&options.machine.maxFeedXY!==null&&feed>options.machine.maxFeedXY)warning(line,"FEED_XY_MACHINE","avance XY supérieure au profil machine indicatif");if(zChanged&&!xy&&options.machine.maxFeedZ!==null&&feed>options.machine.maxFeedZ)error(line,"FEED_Z_MACHINE","vitesse de plongée supérieure au profil machine")}
       if(active===0&&next.z<0)error(line,"RAPID_BELOW_ZERO","rapide sous la surface");if(active===0&&xy&&Math.min(before.z,next.z)<safe)error(line,"RAPID_LOW",`rapide XY sous la hauteur de sécurité ${safe} mm`);
       if(words.has("X"))pos.X=next.x;if(words.has("Y"))pos.Y=next.y;if(words.has("Z"))pos.Z=next.z;
       minZ=Math.min(minZ,next.z);maxZ=Math.max(maxZ,next.z);
@@ -141,9 +141,10 @@ export function analyzeGcodeProgram(text: string, options: GcodeAnalyzeOptions =
   if(!segments.length)error(0,"EMPTY","aucun déplacement exploitable");if(!ended){if(strict)error(lines.length,"NO_END","fin M2/M30 absente");else warning(lines.length,"NO_END","fin M2/M30 absente")}
   const radius=Math.max(0,options.toolDiameter??0)/2;
   for(const segment of segments){const cutting=Math.min(segment.from.z,segment.to.z)<0,margin=cutting?radius:0;
-    if(options.machine){const {limitsX,limitsY,limitsZ}=options.machine;if([segment.from,segment.to].some(p=>p.x<limitsX.min+margin||p.x>limitsX.max-margin||p.y<limitsY.min+margin||p.y>limitsY.max-margin||p.z<limitsZ.min||p.z>limitsZ.max))error(segment.line,"MACHINE_LIMIT","déplacement hors des limites du profil machine")}
+    if(options.machine){const {limitsX,limitsY,limitsZ}=options.machine;if(limitsX&&limitsY&&limitsZ&&[segment.from,segment.to].some(p=>p.x<limitsX.min+margin||p.x>limitsX.max-margin||p.y<limitsY.min+margin||p.y>limitsY.max-margin||p.z<limitsZ.min||p.z>limitsZ.max))error(segment.line,"MACHINE_LIMIT","déplacement hors des limites du profil machine")}
     const stock=options.stock;if(stock?.stockConfigured&&cutting){if([segment.from,segment.to].some(p=>p.x<stock.stockOriginX+margin||p.x>stock.stockOriginX+stock.stockWidth-margin||p.y<stock.stockOriginY+margin||p.y>stock.stockOriginY+stock.stockHeight-margin||p.z<-stock.stockThickness-1))error(segment.line,"STOCK_LIMIT","usinage hors de la plaque brute déclarée");for(const zone of stock.forbiddenZones)if(touchesRect(segment.from,segment.to,{x:zone.x-margin,y:zone.y-margin,width:zone.width+2*margin,height:zone.height+2*margin}))error(segment.line,"FORBIDDEN_ZONE",`trajectoire dans la zone interdite « ${zone.name} »`)}
   }
+  if(options.machine){if(!options.machine.limitsX||!options.machine.limitsY||!options.machine.limitsZ)assumptions.add("limites machine non confirmées : contrôle XYZ matériel indisponible");if(options.machine.maxFeedXY===null||options.machine.maxFeedZ===null)assumptions.add("vitesses machine non confirmées : estimation des rapides à 600 mm/min");if(options.machine.maxSpindle===null)assumptions.add("vitesse maximale de broche non confirmée")}
   for(const assumption of assumptions)warning(0,"ASSUMPTION",assumption);
   const errors=diagnostics.filter(d=>d.severity==="error"),warnings=diagnostics.filter(d=>d.severity==="warning"),points=segments.flatMap(s=>[s.from,s.to]);
   const min=points.length?pt(Math.min(...points.map(p=>p.x)),Math.min(...points.map(p=>p.y)),Math.min(...points.map(p=>p.z))):pt(),max=points.length?pt(Math.max(...points.map(p=>p.x)),Math.max(...points.map(p=>p.y)),Math.max(...points.map(p=>p.z))):pt();

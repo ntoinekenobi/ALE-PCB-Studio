@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { analyzeGcodeProgram } from "../../src/gcode/analyzer";
 import { analyzeGeneratedGcode } from "../../src/verification/gcode";
 import {
+  cloneAleProfile,
   cloneGenericProfile,
   validateMachineProfile,
 } from "../../src/machine/profile";
@@ -13,6 +14,13 @@ import {
   invalidateHeightMap,
   type HeightMap,
 } from "../../src/probe/height-map";
+import {
+  planProbeGrid,
+  repeatabilityStats,
+  surfaceMachineZAtContact,
+  validateProbeSettings,
+  type ProbeSettings,
+} from "../../src/probe/planning";
 import { VirtualGrblTransport } from "../../src/grbl/virtual";
 import { GrblSession } from "../../src/grbl/session";
 
@@ -80,7 +88,7 @@ describe("P3 analyseur G-Code indépendant", () => {
 
   it("contrôle limites machine, plaque et zones interdites avec rayon outil", () => {
     const machine = cloneGenericProfile();
-    machine.limitsX.max = 20;
+    machine.limitsX = { ...machine.limitsX!, max: 20 };
     const outside = analyzeGcodeProgram(validProgram.replace("X10 Y0", "X25 Y0"), {
       machine,
       toolDiameter: 1,
@@ -132,6 +140,9 @@ describe("P3 transport et contrôleur GRBL virtuels", () => {
     await session.connect();
     expect(session.snapshot().state).toBe("Idle");
     expect(session.snapshot().log.some((entry) => entry.text.includes("Grbl 1.1h"))).toBe(true);
+    await transport.writeLine("$H");
+    expect(session.snapshot().state).toBe("Error");
+    expect(session.snapshot().requiresReload).toBe(true);
     session.dispose();
   });
 
@@ -216,6 +227,15 @@ describe("P3 transport et contrôleur GRBL virtuels", () => {
     await session.start();
     await wait();
     expect(session.snapshot().mpos.x).toBeCloseTo(26.4, 3);
+    session.confirmPosition();
+    expect(session.snapshot().positionConfirmed).toBe(true);
+    await session.returnToWorkOrigin(5);
+    await wait();
+    await session.poll();
+    expect(session.snapshot().wpos.x).toBeCloseTo(0, 3);
+    expect(session.snapshot().wpos.z).toBeCloseTo(5, 3);
+    await session.cancelJog();
+    await expect(session.jog("X", 0, 100)).rejects.toThrow(/Pas de jog/);
   });
 });
 
@@ -224,6 +244,62 @@ describe("P3 profils machine et préparation du palpage", () => {
     const profile = cloneGenericProfile();
     expect(validateMachineProfile(profile).indicative).toBe(true);
     expect(() => validateMachineProfile({ ...profile, limitsX: { min: 10, max: 0 } })).toThrow(/inversé/);
+    const ale = validateMachineProfile(cloneAleProfile());
+    expect(ale.name).toBe("ALE CNC 3018");
+    expect(ale.limitSwitches).toBe(false);
+    expect(ale.homingAvailable).toBe(false);
+    expect(ale.origin).toBe("manual-xy");
+    expect(ale.zProbe).toBe(true);
+    expect(ale.probePlateThickness).toBe(0.8);
+    expect(ale.travelX).toBeNull();
+    expect(ale.maxFeedXY).toBeNull();
+    expect(ale.firmware).toBeNull();
+    const aleSession = new GrblSession(new VirtualGrblTransport(), ale);
+    expect(aleSession.snapshot().bufferSize).toBe(128);
+    expect(aleSession.snapshot().bufferIndicative).toBe(true);
+    aleSession.dispose();
+  });
+
+  it("prépare les deux modes de palpage et corrige l’épaisseur de contact", () => {
+    const plate: ProbeSettings = {
+      mode: "plate",
+      plateThickness: 0.8,
+      searchFeed: 50,
+      maxTravel: 10,
+      retractHeight: 2,
+      doubleProbe: true,
+      secondFeed: 10,
+    };
+    expect(validateProbeSettings(plate).plateThickness).toBe(0.8);
+    expect(surfaceMachineZAtContact(12.345, plate)).toBeCloseTo(11.545, 12);
+    expect(surfaceMachineZAtContact(12.345, { ...plate, mode: "direct-copper", plateThickness: 0 })).toBeCloseTo(12.345, 12);
+    expect(() => validateProbeSettings({ ...plate, mode: "direct-copper" })).toThrow(/0 mm/);
+  });
+
+  it("calcule la répétabilité et planifie une grille hors fixations", () => {
+    const stats = repeatabilityStats([1, 1.01, 0.99, 1]);
+    expect(stats.mean).toBeCloseTo(1, 12);
+    expect(stats.maxSpread).toBeCloseTo(0.02, 12);
+    expect(stats.standardDeviation).toBeCloseTo(Math.sqrt(0.00005), 12);
+    const plan = planProbeGrid(
+      { minX: 0, maxX: 10, minY: 0, maxY: 10 },
+      5,
+      [{ id: "clamp", name: "Bride", x: 4.5, y: 4.5, width: 1, height: 1 }],
+      {
+        mode: "plate",
+        plateThickness: 0.8,
+        searchFeed: 50,
+        maxTravel: 10,
+        retractHeight: 2,
+        doubleProbe: false,
+        secondFeed: 10,
+      },
+    );
+    expect(plan.points).toHaveLength(9);
+    expect(plan.blockedCount).toBe(1);
+    expect(plan.measurableCount).toBe(8);
+    expect(plan.points.find((point) => point.x === 5 && point.y === 5)?.blockedBy).toBe("Bride");
+    expect(plan.estimatedSeconds).toBeGreaterThan(0);
   });
 
   it("interpole bilinéairement, refuse l’extrapolation et invalide au changement d’outil", () => {

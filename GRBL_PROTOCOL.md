@@ -29,9 +29,14 @@ flowchart LR
 | `?` | Rapport d’état | Lecture simulée |
 | `!` | Run → Hold | N’est pas un arrêt d’urgence |
 | `~` | Hold → Run | Action explicite seulement |
+| annulation jog `0x85` conceptuelle | Jog → Idle virtuel | Aucun octet réel émis en P3 |
 | reset `0x18` conceptuel | Bannière, file invalidée | Rechargement obligatoire |
 
-Les jogs utilisent une intention `$J=G91 G21 …` dans le simulateur. L’origine virtuelle utilise G92. Aucun de ces textes ne peut sortir du transport virtuel en P3.
+Les jogs utilisent une intention `$J=G91 G21 …` dans le simulateur. L’origine virtuelle utilise G92. Le retour origine dégage d’abord Z, puis rejoint XY0 dans le repère de travail ; il exige une confirmation manuelle de position. `$H` est refusé pour le profil ALE sans fins de course. Aucun de ces textes ne peut sortir du transport virtuel en P3.
+
+## Diagnostic P4 prévu, non implémenté
+
+La première connexion réelle, après autorisation spécifique, sera limitée à `$I`, `$$`, `$G`, `$#`, `$N` et `?`. L’ouverture du port peut provoquer un reset : aucune origine ou position machine ne sera réputée fiable après connexion. Les résultats alimenteront les champs actuellement `null` du profil ALE CNC 3018. Aucune commande d’écriture EEPROM ne fait partie de ce diagnostic.
 
 ## Défaillances
 

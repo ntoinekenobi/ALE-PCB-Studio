@@ -21,6 +21,9 @@ La qualification logicielle P3 est réussie dans son périmètre. Elle ne valide
 - streaming simulé avec buffer RX compté en octets, fragments, FIFO `ok`, `error`, `ALARM`, déconnexion, reset, pause et reprise explicite ;
 - préparation pure de carte de hauteur synthétique, avec interpolation bilinéaire sans extrapolation et invalidation par empreinte ;
 - interface Machine marquée en permanence « MACHINE VIRTUELLE ».
+- profil distinct **ALE CNC 3018** : fins de course absentes, homing indisponible, XY manuels, sonde Z présente et plaque 0,80 mm ; toute autre valeur matérielle reste `null` ;
+- jog virtuel avec pas prédéfinis/personnalisé, vitesse, zéros individuels/XY, annulation et retour XY0 après dégagement ;
+- modèles purs pour les modes plaque/cuivre direct, correction de l’épaisseur, répétabilité et grille évitant les zones interdites.
 
 La vue 3D n’est pas livrée : sans modèle volumique qualifié du brut, des outils et des attaches, elle donnerait une précision trompeuse. La vue 2D expose clairement son modèle nominal.
 
@@ -29,7 +32,7 @@ La vue 3D n’est pas livrée : sans modèle volumique qualifié du brut, des ou
 | Vérification | Résultat |
 | --- | --- |
 | TypeScript et frontières | réussi ; 26 fichiers TraceMill amont byte-identiques ; aucun import série/Electron |
-| Tests logiciels | **88/88** : 39 ALP-0B, 25 P1, 9 P2, 15 P3 |
+| Tests logiciels | **90/90** : 39 ALP-0B, 25 P1, 9 P2, 17 P3 |
 | Scénarios navigateur production | **24/24** |
 | Scénarios navigateur développement | **24/24** |
 | Build Vite statique | réussi |
@@ -47,9 +50,12 @@ Le contrôleur virtuel confirme que le nombre d’octets en vol ne dépasse pas 
 
 La carte de hauteur P3 est un type de données synthétique. Elle refuse les cellules incomplètes et toute extrapolation ; son empreinte est invalidée si projet, repère ou outil change. Aucun G38.2 n’est émis.
 
+La spécification matérielle complémentaire est intégrée sans inventer les courses ou réglages. Le calcul synthétique distingue plaque 0,80 mm et cuivre direct 0 mm, produit min/max/moyenne/écart-type/étendue et planifie une grille avec points bloqués. Il ne simule ni continuité électrique ni résultat `[PRB]` réel.
+
 ## Limites et éléments non prouvés
 
 - Le profil CNC 3018 générique est indicatif : courses, limites, avances, accélération, broche, baud et buffer ne sont pas des mesures de notre machine.
+- Le profil ALE CNC 3018 contient des champs inconnus explicites ; ils devront être renseignés uniquement à partir du futur diagnostic P4 en lecture seule.
 - G54–G59 sont suivis, mais leurs offsets inconnus sont simulés à zéro avec avertissement.
 - Le temps ignore accélération réelle, planner GRBL, latence USB, arrêts aux angles, faux-rond et flexion.
 - La matière retirée utilise le diamètre nominal de l’outil ; elle ne prédit pas l’état de surface ni la gravure réelle.
@@ -76,4 +82,4 @@ Lancer l’application avec `npm run dev`, ouvrir `http://127.0.0.1:5173/`, char
 
 ## Porte de validation
 
-P3 est livrée pour revue. **P4 n’est pas commencée.** Aucun code de connexion série réelle n’est présent. Attendre la validation explicite de P3 et une mission P4 distincte ; une éventuelle autorisation logicielle future ne vaut pas autorisation d’essai matériel.
+P3 complétée est livrée pour revue. **P4 et P5 ne sont pas commencées.** Aucun code de connexion série réelle n’est présent. Attendre la validation explicite de P3 et une autorisation spécifique de première connexion ; une mission logicielle P4 ne vaut pas automatiquement autorisation d’essai matériel.

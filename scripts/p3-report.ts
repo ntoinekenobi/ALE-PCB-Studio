@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { arch, cpus, platform } from "node:os";
 import { analyzeGcodeProgram } from "../src/gcode/analyzer";
-import { cloneGenericProfile } from "../src/machine/profile";
+import { cloneAleProfile, cloneGenericProfile } from "../src/machine/profile";
 import { GrblSession } from "../src/grbl/session";
 import { VirtualGrblTransport, type VirtualGrblFaults } from "../src/grbl/virtual";
 
@@ -27,7 +27,15 @@ const programs = [
   ["05-percage-3-200-mm-coupon-npth-drl-T5-SIMULATION-NON-VALIDE.nc", 3.2],
   ["06-decoupe-coupon-edge-cuts-gbr-T6-SIMULATION-NON-VALIDE.nc", 1],
 ] as const;
-const machine = cloneGenericProfile();
+const machine = cloneGenericProfile(),
+  aleMachine = cloneAleProfile();
+assert.equal(aleMachine.name, "ALE CNC 3018");
+assert.equal(aleMachine.limitSwitches, false);
+assert.equal(aleMachine.homingAvailable, false);
+assert.equal(aleMachine.probePlateThickness, 0.8);
+assert.equal(aleMachine.travelX, null);
+assert.equal(aleMachine.maxFeedXY, null);
+assert.equal(aleMachine.firmware, null);
 const analyzed = programs.map(([name, toolDiameter]) => {
   const text = readFileSync(`reports/p2/gcode/${name}`, "utf8"),
     report = analyzeGcodeProgram(text, { policy: "external", machine, toolDiameter });
@@ -124,6 +132,7 @@ const result = {
     browserDevelopmentPassed: browserDev.stats.expected,
   },
   machineProfile: machine,
+  realMachineProfile: aleMachine,
   programs: analyzed,
   external,
   failureScenarios: failures,

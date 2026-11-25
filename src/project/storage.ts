@@ -1,5 +1,6 @@
 import type { Project, ToolProfile } from "./model";
 import {
+  cloneAleProfile,
   cloneGenericProfile,
   validateMachineProfile,
   type MachineProfile,
@@ -94,10 +95,15 @@ export async function loadMachineProfiles(): Promise<MachineProfile[]> {
   const value = await transact("preferences", "readonly", (store) =>
     store.get("machine-profiles"),
   );
-  if (value === undefined) return [cloneGenericProfile()];
+  if (value === undefined) return [cloneAleProfile(), cloneGenericProfile()];
   if (!Array.isArray(value) || !value.length || value.length > 20)
     throw new Error("Profils machine locaux invalides");
-  return value.map(validateMachineProfile);
+  const profiles = value.map(validateMachineProfile);
+  if (!profiles.some((profile) => profile.id === "ale-cnc3018-real"))
+    profiles.unshift(cloneAleProfile());
+  if (!profiles.some((profile) => profile.id === "cnc3018-grbl11-generic"))
+    profiles.push(cloneGenericProfile());
+  return profiles;
 }
 
 export async function saveMachineProfiles(

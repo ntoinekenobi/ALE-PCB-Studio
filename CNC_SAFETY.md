@@ -37,7 +37,7 @@ La [documentation des commandes GRBL](https://github.com/gnea/grbl/blob/master/d
 | Classe | Exemples GRBL | Politique ALE proposée |
 | --- | --- | --- |
 | Lecture | `?`, `$$`, `$I`, `$G`, `$#`, `$N` | Aux phases matérielles autorisées ; les requêtes ligne passent par l’ordonnanceur |
-| Mouvement / énergie | G0/G1, G38.2, `$J=…`, `$H`, M3/M5 | Action explicite, état autorisé, course et contexte validés |
+| Mouvement / énergie | G0/G1, G38.2, `$J=…`, M3/M5 | Action explicite, état autorisé, course et contexte validés ; `$H` interdit sur ALE CNC 3018 sans fins de course |
 | Reprise / déverrouillage | `~`, `$X` | Jamais automatiques après faute ; `$X` n’établit pas une référence physique |
 | Reset / mode de vérification | octet `0x18`, `$C` | Pas d’usage caché ; reset et sortie de `$C` peuvent invalider l’origine et déclencher des comportements de démarrage |
 | Origine volatile | G92 et suppression de ses offsets | Action explicite contrôlée ; vérifier mode, offsets et résultat ; requalifier après reset |
@@ -71,6 +71,8 @@ La broche possède une commande explicite et une plage de consigne issue du prof
 ## 6. Procédure de palpage à qualifier
 
 **Préconditions :** broche physiquement immobile, source d’entraînement neutralisée si nécessaire, pince et câblage sécurisés, outil conducteur, contact testé, état machine Idle frais, offsets connus, course Z et avance validées.
+
+Deux modes sont prévus : plaque d’acier de 0,80 mm, où le contact place la pointe à Z = +0,80 mm au-dessus de la surface de référence, et contact direct du cuivre avec épaisseur 0. Le second reste à qualifier et ne doit pas être supposé plus répétable. Dans les deux cas, tester manuellement contact puis séparation avant tout mouvement et exploiter `[PRB:…:1]` ; `ok` seul ne prouve aucun contact.
 
 Avant la grille, vérifier l’état ouvert et l’état fermé du circuit avec l’outil immobile. Une broche annoncée arrêtée par GRBL mais encore en roue libre n’autorise pas le palpage. L’absence d’un champ d’état ne vaut pas confirmation d’arrêt.
 

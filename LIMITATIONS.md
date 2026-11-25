@@ -43,6 +43,9 @@
 - Aucune connexion série, commande GRBL réelle, EEPROM, broche réelle, palpage, mise à jour firmware ou déploiement public. Firmware et matériel toujours non identifiés/qualifiés.
 - Compensation Z réservée aux tests synthétiques. Aucune carte réelle ni commande de palpage dans P3. Grille incomplète et extrapolation refusées ; pas de preuve d’erreur de segmentation universelle sur une surface arbitraire.
 - Le profil CNC 3018 générique est entièrement indicatif. Les courses, limites, avances, accélération, broche, baud et buffer ne sont pas des mesures de notre machine.
+- Le profil **ALE CNC 3018** ne renseigne que les faits confirmés. Ses courses, limites, avances, accélérations, broche, firmware, baud et buffer restent explicitement inconnus. Les limites logicielles ne remplacent pas les fins de course absentes.
+- La plaque de contact de 0,80 mm, la sonde Z existante et les origines XY manuelles sont documentées, mais ni G38.2, ni la répétabilité, ni le palpage direct du cuivre, ni l’Auto-Level ne sont qualifiés matériellement.
+- Les grilles, statistiques de répétabilité et corrections d’épaisseur P3 sont des calculs synthétiques. Aucun G-Code compensé issu d’une carte réelle n’est produit.
 
 ## Persistance et interface
 

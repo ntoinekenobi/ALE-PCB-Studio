@@ -89,6 +89,9 @@ export class VirtualGrblTransport implements GrblTransport {
     } else if (command === "~") {
       if (this.state === "Hold") this.state = "Run";
       this.status();
+    } else if (command === "jog-cancel") {
+      this.state = "Idle";
+      this.status();
     } else {
       this.state = "Idle";
       this.lineCount = 0;
@@ -117,7 +120,7 @@ export class VirtualGrblTransport implements GrblTransport {
       this.emitText("error:9\r\n");
       return;
     }
-    if (/^\$(?:\d+\s*=|RST|N\d+\s*=)/i.test(line) || /\bG10\b/i.test(line)) {
+    if (/^\$(?:\d+\s*=|RST|N\d+\s*=|H\b)/i.test(line) || /\bG10\b/i.test(line)) {
       this.emitText("error:20\r\n");
       return;
     }
@@ -150,7 +153,7 @@ export class VirtualGrblTransport implements GrblTransport {
       for (const match of line.matchAll(/([XYZ])([+-]?(?:\d+(?:\.\d*)?|\.\d+))/gi)) {
         const key = match[1].toLowerCase() as "x" | "y" | "z",
           value = Number(match[2]) * this.unitFactor;
-        this.mpos[key] = this.absolute ? value : this.mpos[key] + value;
+        this.mpos[key] = this.absolute ? value + this.wco[key] : this.mpos[key] + value;
       }
     }
     this.state = /\bG[0123]\b/i.test(line) ? "Run" : this.state;

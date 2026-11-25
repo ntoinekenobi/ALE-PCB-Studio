@@ -12,7 +12,7 @@
 | P2 | Faces contrôlées, isolation, perçage, dégagement, découpe, brut/fixations, ZIP multi-outil |
 | P3 | Analyse G-Code indépendante, import externe, profils machine, simulation et contrôleur GRBL virtuel |
 | Moteur et dépendances | 26 fichiers amont, versions et lockfile inchangés ; cinq exports ALP-0B bit à bit identiques |
-| Tests | 88 tests logiciels ; 24 scénarios navigateur en production et 24 en développement |
+| Tests | 90 tests logiciels ; 24 scénarios navigateur en production et 24 en développement |
 | Matériel | Aucun accès série, mouvement, EEPROM, broche, palpage ou firmware |
 | Déploiement | Aucun déploiement public ni push |
 | Suite | Validation de P3 attendue ; P4 non démarrée ; aucun pilotage matériel autorisé |
@@ -29,11 +29,11 @@ flowchart LR
   P2 --> G2{P2 validée}
   G2 --> P3[P3 G-Code et GRBL virtuel]
   P3 --> G3{Validation P3 attendue}
-  G3 --> P4[P4 À définir et autoriser]
-  P4 --> G1{Accord matériel distinct}
-  G1 --> P5[P5 Banc GRBL et mouvements à vide]
-  P5 --> P6[P6 Palpage et compensation]
-  P6 --> P7[P7 Coupon cuivre et livraison autonome]
+  G3 --> P4[P4 USB, diagnostic et jogs]
+  P4 --> G1{Accord palpage distinct}
+  G1 --> P5[P5 Palpage et Auto-Level]
+  P5 --> P6[P6 Coupon cuivre supervisé]
+  P6 --> P7[P7 Livraison autonome]
   P7 --> P8[P8 Double face]
 ```
 
@@ -71,37 +71,35 @@ Le coupon KiCad asymétrique contient deux faces, plan de masse, trois diamètre
 
 Livraison effectuée sur la branche `codex/p3-gcode-qualification` : analyseur indépendant du CAM, états modaux et arcs, import externe inchangé, simulation depuis le texte, profils CNC 3018 persistants, carte de hauteur synthétique et transport GRBL exclusivement virtuel. Le streaming simulé compte le buffer en octets et exerce fragments, `ok`, erreurs, alarmes, pause/reprise, reset et déconnexion sans reprise automatique.
 
-Les six programmes P2 sont relus sans erreur bloquante. 88 tests logiciels et 24 scénarios navigateur passent en production comme en développement, sans modification des dépendances ni des 26 fichiers TraceMill. Preuves : [P3_VALIDATION_REPORT.md](P3_VALIDATION_REPORT.md).
+Les six programmes P2 sont relus sans erreur bloquante. Le profil ALE CNC 3018 conserve les inconnues matérielles à `null`, les jogs sans homing et les calculs de palpage restent virtuels. 90 tests logiciels et 24 scénarios navigateur passent en production comme en développement, sans modification des dépendances ni des 26 fichiers TraceMill. Preuves : [P3_VALIDATION_REPORT.md](P3_VALIDATION_REPORT.md).
 
 **Porte G3 :** présenter les résultats, limites, captures et scénarios de panne ; attendre validation. Aucun Web Serial ou accès matériel n’est présent.
 
-### P4 — À définir après validation P3
+### P4 — USB, diagnostic GRBL et pilotage manuel : spécifiée, non autorisée
 
-P4 n’est ni autorisée ni démarrée. Son périmètre sera fixé par le responsable du projet après revue de P3. Les thèmes possibles — approfondissement du protocole, qualification multiplateforme, préparation Web Serial ou amélioration de simulation — ne sont pas implicitement autorisés.
+Après validation de P3 et autorisation spécifique de première connexion : ouvrir le port en tenant compte du reset possible, lire seulement `$I`, `$$`, `$G`, `$#`, `$N` et `?`, puis renseigner le profil ALE CNC 3018. Qualifier progressivement `$J` avec pas et vitesse bornés, zéros XY manuels et retour origine après dégagement. Ne jamais utiliser `$H` sur cette machine sans fins de course et ne jamais écrire l’EEPROM automatiquement.
 
-**Entrée obligatoire :** validation P3 et mission explicite. Toute activité matérielle exige en plus une autorisation distincte et les préconditions de [CNC_SAFETY.md](CNC_SAFETY.md).
+**Entrée obligatoire :** validation P3, mission P4 explicite et autorisation spécifique de connexion physique. P4 n’est pas démarrée.
 
-### P5 — Qualification du contrôleur et mouvements à vide
+### P5 — Palpage Z, répétabilité et Auto-Level : spécifiée, non autorisée
 
-**Entrée :** machine identifiée physiquement, protections et arrêt indépendant disponibles, opérateur présent, essais autorisés. Broche et moteurs inhibés matériellement lorsque le protocole est étudié sans mouvement ; attention aux effets d’ouverture USB et blocs de démarrage.
+**Entrée :** P4 validée, G38.2 confirmé, machine et références qualifiées, protections et arrêt indépendant disponibles, opérateur présent, essais de palpage explicitement autorisés.
 
-Relever bannière/version/build, débit, paramètres en lecture, type de carte, pilotes USB, entrées de limites et palpeur. Déterminer le profil réel : si le contrôleur n’est pas GRBL 1.1 compatible, compléter le pilote/profil avant de poursuivre. Pas de mise à jour firmware ni de réglage EEPROM automatique.
+Qualifier d’abord le test manuel de contact, puis un palpage unique avec plaque de 0,80 mm. Comparer répétabilité plaque/cuivre direct et vitesses. Seulement ensuite : grille multipoint avant gravure, points invalides, visualisation, interpolation bilinéaire, segmentation et contrôle indépendant du G-Code compensé.
 
-Procéder ensuite, sous contrôle opérateur, aux plus petits déplacements bornés puis à un parcours à vide au-dessus du brut ; vérifier sens, référence physique, limites, coordonnées et arrêts. Si absence de homing, décider et qualifier une procédure de référence manuelle conservatrice ; ne pas déclarer les limites machine fiables sur la seule base des valeurs affichées.
+Toute absence de `[PRB:…:1]`, point manquant, extrapolation, changement de XY/fixation ou position incertaine invalide la carte. Après changement d’outil, refaire Z et réconcilier explicitement la référence commune avant de conserver une carte.
 
-**Sortie :** rapport par couple OS/navigateur/carte, paramètres consignés, arrêts et défauts testés dans une configuration sans risque de coupe. Une validation macOS ne vaut pas validation Windows ; déclarer explicitement une plateforme non testée si nécessaire.
+**Sortie :** rapport de répétabilité, carte complète, comparaison original/compensé et preuves de refus. P5 n’est pas démarrée.
 
-### P6 — Palpage et compensation
+### P6 — Coupon cuivre supervisé
 
-Développer d’abord l’acquisition simulée, l’interpolation et la segmentation sur surfaces analytiques. Puis, sur matériel qualifié, tester entrée électrique, palpage unique et répétabilité ; seulement ensuite grille sur cuivre fixé, affichage des points et compensation.
+Exécuter isolation compensée, changements d’outils, perçage et découpe sur coupon sacrificiel avec paramètres qualifiés. Mesurer géométrie et continuité électrique.
 
-**Sortie :** aucun mouvement de grille après échec ; absence d’extrapolation ; preuve de validité des repères, du point de Z0 et du changement d’outil. Carte incomplète/périmée/simulée refusée pour l’exécution. Comparer hauteurs prédites à des mesures indépendantes en points de contrôle ; le défaut observé doit rester compatible avec le budget de gravure choisi.
+**Sortie :** rapport matériel, photos et mesures ; aucun résultat logiciel seul ne franchit cette porte.
 
-### P7 — Validation sur coupon puis distribution autonome
+### P7 — Distribution autonome
 
-Effectuer une fabrication supervisée sur coupon sacrificiel, avec paramètres déterminés pour le matériel et les outils réels : isolation, perçage puis découpe. Mesurer dimensions, largeur et continuité des gravures, cuivre résiduel, trous et tenue des attaches. Contrôler continuité des pistes et absence de courts-circuits avec les moyens adaptés.
-
-Finaliser ergonomie, sauvegardes/migrations, packaging statique, cache hors ligne, récupération après fermeture et absence de réseau externe obligatoire. Vérifier installation locale puis hébergement HTTPS de test ; publier sur Hostinger seulement dans le cadre d’une demande de déploiement.
+Après validation du coupon P6, finaliser ergonomie, sauvegardes/migrations, packaging statique, cache hors ligne, récupération après fermeture et absence de réseau externe obligatoire. Vérifier installation locale puis hébergement HTTPS de test ; publier sur Hostinger seulement dans le cadre d’une demande de déploiement.
 
 **Sortie :** rapport matériel avec photos/mesures, versions et empreintes des programmes, défauts connus, statut de chaque plateforme et manuel d’atelier. Un résultat raté ne devient pas une validation parce que le G-Code a fini sans `error`.
 
@@ -122,10 +120,10 @@ Pour chaque phase, conserver : commit ALE, versions tierces, corpus et empreinte
 | TraceMill jeune ou import incomplet | Cuivre manquant malgré rendu plausible | Corpus négatif, diagnostics stricts, comparaison indépendante P1–P3 |
 | Port Clipper2 TS différent de l’amont | Îlots/tolérances incorrects | Tests différentiels et adaptateur remplaçable P1 |
 | Débit de segments compensés trop élevé | Affamement du planner, marques d’arrêt | Mesure taille/débit, tolérance et segmentation à qualifier après P3 |
-| Firmware/carte non prévu | Commandes ou buffers incompatibles | Blocage sur profil inconnu, relevé P5 |
-| Broche non contrôlable ou contact instable | Palpage dangereux/inutilisable | Vérification physique et procédure, aucune grille avant P6 |
+| Firmware/carte non prévu | Commandes ou buffers incompatibles | Champs `null`, diagnostic P4 en lecture seule |
+| Broche non contrôlable ou contact instable | Palpage dangereux/inutilisable | Vérification physique et procédure, aucune grille avant P5 |
 | Veille, USB perdu, onglet fermé | Machine pouvant continuer | Arrêt matériel, pas de reprise automatique ; P3 ne prouve que le virtuel |
-| PCB change de forme après mesure | Profondeur d’isolation erronée | Fixation, mesure de répétabilité et points de contrôle P6/P7 |
+| PCB change de forme après mesure | Profondeur d’isolation erronée | Fixation, répétabilité et points de contrôle P5/P6 |
 | Licence non résolue | Module non distribuable comme prévu | Notices tierces établies en ALP-0B ; licence du code original à choisir avant redistribution |
 
 ## 5. Validation demandée après P3
@@ -133,7 +131,7 @@ Pour chaque phase, conserver : commit ALE, versions tierces, corpus et empreinte
 ALP-0, ALP-0B, P1 et P2 sont validées. La présente revue porte sur les livrables P3, l’analyse G-Code, les profils et le protocole virtuel.
 
 1. Accepter ou corriger la qualification logicielle P3.
-2. Définir seulement après retour utilisateur le périmètre de P4.
+2. Autoriser séparément P4 et sa première connexion, ou demander des corrections.
 3. Conserver les portes de qualification simulée puis matérielle : aucun pilotage réel avant accord spécifique.
 
 Le choix de licence du code original reste distinct pour une future redistribution. Aucun déploiement public n’est demandé.

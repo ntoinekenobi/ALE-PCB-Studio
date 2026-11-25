@@ -34,7 +34,9 @@ Le bouton **Charger le coupon de fabrication P2** charge un exemple KiCad asymé
 
 Après calcul des opérations, **Machine virtuelle** analyse et simule les six programmes depuis leur texte G-Code final. L’espace accepte aussi des fichiers externes `.nc`, `.gcode`, `.tap` et `.ngc`, affiche les commandes non prises en charge, suit les états modaux et ne modifie jamais le fichier importé. Le contrôleur, les jogs, l’origine, le streaming et la console sont exclusivement virtuels ; aucun port série n’existe en P3.
 
-Le profil « CNC 3018 générique » est un exemple indicatif, pas une mesure de la machine. Le dupliquer puis l’enregistrer permet d’essayer d’autres enveloppes de simulation dans IndexedDB. Une simulation réussie ne transforme pas le G-Code en programme validé matériellement.
+Le profil **ALE CNC 3018** conserve uniquement les caractéristiques confirmées : pas de fins de course ni homing, origines XY manuelles, sonde Z présente et plaque de contact de 0,80 mm. Courses, limites, vitesses, accélérations, broche, firmware, baud et buffer restent vides jusqu’au diagnostic réel. Le profil générique demeure séparé et entièrement indicatif.
+
+Les jogs virtuels proposent les pas 0,01/0,1/1/10 mm ou un pas personnalisé, une vitesse réglable, les zéros X/Y/Z/XY, annulation et retour XY0 après dégagement Z. Le panneau Palpage valide seulement des paramètres et modèles synthétiques ; il ne contient aucun G38.2 ni accès matériel.
 
 ## Projets et outils
 
@@ -72,7 +74,7 @@ ALP_BROWSER_CHANNEL=chrome ALP_DEV_SERVER=1 npm run test:e2e
 
 Sous PowerShell, définir les variables séparément, par exemple `$env:ALP_BROWSER_CHANNEL = "chrome"`, puis `npm run qualify`. Windows reste une plateforme cible non exécutée dans ce rapport.
 
-**Résultats : 88 tests logiciels (39 ALP-0B + 25 P1 + 9 P2 + 15 P3), 24 scénarios navigateur en production et 24 en développement.** Les cinq G-Code historiques sont comparés à leurs SHA-256 au tag de référence. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé. `npm run preview` permet de vérifier ce build sur [le port 4173](http://127.0.0.1:4173/).
+**Résultats : 90 tests logiciels (39 ALP-0B + 25 P1 + 9 P2 + 17 P3), 24 scénarios navigateur en production et 24 en développement.** Les cinq G-Code historiques sont comparés à leurs SHA-256 au tag de référence. Le build embarque les notices. `dist/` est autonome et statique ; aucun déploiement public n’a été réalisé. `npm run preview` permet de vérifier ce build sur [le port 4173](http://127.0.0.1:4173/).
 
 Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) reste accessible, avec ses six scénarios conservés. Son placement de qualification à +5 mm est explicitement indiqué dans cette ancienne interface ; l’atelier P1 utilise le repère source.
 

@@ -23,6 +23,8 @@ export interface GrblSnapshot {
   wpos: { x: number; y: number; z: number };
   bufferUsed: number;
   bufferSize: number;
+  bufferIndicative: boolean;
+  positionConfirmed: boolean;
   completed: number;
   total: number;
   progress: number;
@@ -50,6 +52,7 @@ export class GrblSession {
   private completed = 0;
   private total = 0;
   private requiresReload = false;
+  private positionConfirmed = false;
 
   constructor(
     private transport: GrblTransport,
@@ -64,13 +67,16 @@ export class GrblSession {
 
   snapshot(): GrblSnapshot {
     const used = this.pending.reduce((sum, item) => sum + item.bytes, 0);
+    const bufferSize = this.profile.rxBuffer ?? 128;
     return {
       state: this.state,
       connected: this.transport.connected,
       mpos: { ...this.mpos },
       wpos: { ...this.wpos },
       bufferUsed: used,
-      bufferSize: this.profile.rxBuffer,
+      bufferSize,
+      bufferIndicative: this.profile.rxBuffer === null,
+      positionConfirmed: this.positionConfirmed,
       completed: this.completed,
       total: this.total,
       progress: this.total ? this.completed / this.total : 0,
@@ -109,6 +115,7 @@ export class GrblSession {
       this.queue = [];
       this.pending = [];
       this.requiresReload = true;
+      this.positionConfirmed = false;
       this.publish();
       return;
     }
@@ -129,6 +136,7 @@ export class GrblSession {
       this.queue = [];
       this.pending = [];
       if (this.completed || this.total) this.requiresReload = true;
+      this.positionConfirmed = false;
     } else if (line === "ok") {
       if (this.pending.length) {
         this.pending.shift();
@@ -196,9 +204,10 @@ export class GrblSession {
     while (this.queue.length) {
       const line = this.queue[0],
         bytes = new TextEncoder().encode(`${line}\n`).length;
-      if (bytes > this.profile.rxBuffer)
+      const bufferSize = this.profile.rxBuffer ?? 128;
+      if (bytes > bufferSize)
         throw new Error("Ligne supérieure au buffer GRBL déclaré");
-      if (used + bytes > this.profile.rxBuffer) break;
+      if (used + bytes > bufferSize) break;
       this.queue.shift();
       this.pending.push({ line, bytes });
       used += bytes;
@@ -231,6 +240,7 @@ export class GrblSession {
     this.pending = [];
     this.state = "Interrupted";
     this.requiresReload = true;
+    this.positionConfirmed = false;
     this.record("SYS", "Interruption logicielle — ce n’est pas un arrêt d’urgence physique");
     this.publish();
   }
@@ -240,6 +250,7 @@ export class GrblSession {
     this.queue = [];
     this.pending = [];
     this.requiresReload = true;
+    this.positionConfirmed = false;
     this.record("SYS", "Reset virtuel — reprise automatique interdite");
     await this.transport.writeRealtime("reset");
     this.publish();
@@ -252,9 +263,48 @@ export class GrblSession {
   async jog(axis: "X" | "Y" | "Z", distance: number, feed: number) {
     if (!this.transport.connected || this.state !== "Idle")
       throw new Error("Jog virtuel autorisé uniquement en état Idle");
+    if (!Number.isFinite(distance) || distance === 0 || Math.abs(distance) > 100)
+      throw new Error("Pas de jog invalide");
+    if (!Number.isFinite(feed) || feed < 1 || feed > 10_000)
+      throw new Error("Vitesse de jog invalide");
+    const declaredMax = axis === "Z" ? this.profile.maxFeedZ : this.profile.maxFeedXY;
+    if (declaredMax !== null && feed > declaredMax)
+      throw new Error("Vitesse de jog supérieure à la limite du profil");
     const line = `$J=G91 G21 ${axis}${distance.toFixed(3)} F${feed.toFixed(0)}`;
     this.record("TX", line);
     await this.transport.writeLine(line);
+  }
+
+  async cancelJog() {
+    if (!this.transport.connected) throw new Error("Contrôleur virtuel déconnecté");
+    await this.transport.writeRealtime("jog-cancel");
+    this.record("SYS", "Annulation du jog virtuel demandée");
+    this.publish();
+  }
+
+  confirmPosition() {
+    if (!this.transport.connected || this.state !== "Idle")
+      throw new Error("Confirmation de position autorisée uniquement en état Idle");
+    this.positionConfirmed = true;
+    this.record("SYS", "Position et espace disponibles confirmés manuellement — simulation uniquement");
+    this.publish();
+  }
+
+  async returnToWorkOrigin(clearance: number) {
+    if (!this.transport.connected || this.state !== "Idle")
+      throw new Error("Retour origine autorisé uniquement en état Idle");
+    if (!this.positionConfirmed)
+      throw new Error("Confirmer manuellement la position et l’espace disponible avant le retour");
+    if (!Number.isFinite(clearance) || clearance <= 0 || clearance > 100)
+      throw new Error("Hauteur de dégagement invalide");
+    if (this.profile.limitsZ && (clearance < this.profile.limitsZ.min || clearance > this.profile.limitsZ.max))
+      throw new Error("Hauteur de dégagement hors limites du profil");
+    for (const line of ["G90 G21", `G0 Z${clearance.toFixed(3)}`, "G0 X0 Y0"]) {
+      this.record("TX", line);
+      await this.transport.writeLine(line);
+    }
+    this.record("SYS", "Retour virtuel à XY0 après dégagement Z demandé");
+    this.publish();
   }
 
   async setWorkZero(axes: ("X" | "Y" | "Z")[]) {

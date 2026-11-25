@@ -177,12 +177,12 @@ Chaque changement d’outil exige sa procédure de Z0. Répéter le coupon aprè
 | --- | --- | --- |
 | IMP-01 à IMP-06 | GEO-01 à GEO-08, DAT-01/03 | P2 |
 | CAM-01 à CAM-08 | CAM-01 à CAM-10, GEO-07, charge | P2/P3 puis T5 |
-| CNC-01 à CNC-09 | SER-01 à SER-16, UI-02/04/05 | P3 virtuel puis P5 physique |
-| PRB-01 à PRB-06 | HGT-01 à HGT-08, PRB-01 à PRB-05 | P6 |
+| CNC-01 à CNC-09 | SER-01 à SER-16, UI-02/04/05 | P3 virtuel puis P4 physique |
+| PRB-01 à PRB-06 | HGT-01 à HGT-08, PRB-01 à PRB-05 | P5 |
 | Interface E | UI-01 à UI-05 | Chaque incrément et P7 |
 | NFR-01/02/06/07/08 | DAT, OFF, DEP, GEO-08 | P1/P2/P7 |
-| NFR-03/04/05 | CAM-09/10, UI-03/04, budget numérique | P1/P3/P6 |
-| SAFE-01 à SAFE-12 | SER/PRB/HGT, DAT-02, revue des gardes | P3 logiciel puis T3–T5 |
+| NFR-03/04/05 | CAM-09/10, UI-03/04, budget numérique | P1/P3/P5 |
+| SAFE-01 à SAFE-12 | SER/PRB/HGT, DAT-02, revue des gardes | P3 logiciel puis P4–P6 |
 
 Les préfixes de tests CAM/PRB sont propres à ce document ; les IDs de la colonne « Exigences » se réfèrent à [PROJECT_SPECIFICATION.md](PROJECT_SPECIFICATION.md). Le registre futur d’exécution distinguera explicitement ces deux espaces de noms.
 
@@ -237,7 +237,7 @@ Résultat : **73 tests logiciels, 21 scénarios navigateur en production et 21 e
 
 ## 15. Couverture exécutée en P3
 
-P3 ajoute 15 tests logiciels et 3 scénarios navigateur, tous conservés avec les suites antérieures. La qualification porte sur le texte G-Code final et sur un transport exclusivement virtuel.
+P3 ajoute 17 tests logiciels et 3 scénarios navigateur, tous conservés avec les suites antérieures. La qualification porte sur le texte G-Code final et sur un transport exclusivement virtuel.
 
 | IDs visés | Contrôle P3 exécuté | Preuve |
 | --- | --- | --- |
@@ -247,5 +247,7 @@ P3 ajoute 15 tests logiciels et 3 scénarios navigateur, tous conservés avec le
 | STR-04/05/06 | pause/reprise, erreur, alarme, reset, déconnexion sans reprise | `tests/p3/qualification.test.ts` |
 | UI-01/03/04 | import externe inchangé, simulation synchronisée, profils persistants | `tests/browser/p3.spec.ts` |
 | PRB-02/03 | interpolation synthétique, refus d’extrapolation, invalidation | suite P3 pure, sans commande de palpage |
+| PRB-01/04 | plaque 0,80 mm, cuivre direct 0 mm, statistiques de répétabilité | calculs purs dans `src/probe/planning.ts` |
+| HGT-01/02 | grille, durée, points interdits et plafond de taille | planification synthétique, aucune acquisition |
 
-Résultat : **88 tests logiciels, 24 scénarios navigateur en production et 24 en développement**, types, frontières et build réussis. Les six programmes P2 sont relus par le nouvel analyseur et les dépendances restent inchangées. Aucun niveau matériel T3–T5, Web Serial, accès USB, EEPROM, mouvement, broche ou palpage réel n’a été exécuté.
+Résultat : **90 tests logiciels, 24 scénarios navigateur en production et 24 en développement**, types, frontières et build réussis. Les six programmes P2 sont relus par le nouvel analyseur et les dépendances restent inchangées. Aucun niveau matériel T3–T5, Web Serial, accès USB, EEPROM, mouvement, broche ou palpage réel n’a été exécuté.

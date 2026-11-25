@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { analyzeGcodeProgram, type GcodeReport } from "../gcode/analyzer";
 import {
+  cloneAleProfile,
   cloneGenericProfile,
   validateMachineProfile,
   type MachineProfile,
@@ -9,6 +10,10 @@ import type { ManufacturingSetup } from "../project/model";
 import { loadMachineProfiles, saveMachineProfiles } from "../project/storage";
 import { GrblSession, type GrblSnapshot } from "../grbl/session";
 import { VirtualGrblTransport } from "../grbl/virtual";
+import {
+  validateProbeSettings,
+  type ProbeSettings,
+} from "../probe/planning";
 
 export interface MachineProgramInput {
   name: string;
@@ -29,6 +34,8 @@ const emptySnapshot: GrblSnapshot = {
   wpos: { x: 0, y: 0, z: 0 },
   bufferUsed: 0,
   bufferSize: 128,
+  bufferIndicative: true,
+  positionConfirmed: false,
   completed: 0,
   total: 0,
   progress: 0,
@@ -86,15 +93,27 @@ function Preview({ report, stateIndex, diameter }: { report: GcodeReport; stateI
 export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Props) {
   const [programs, setPrograms] = useState(initialPrograms),
     [selected, setSelected] = useState(0),
-    [profiles, setProfiles] = useState<MachineProfile[]>([cloneGenericProfile()]),
-    [profile, setProfile] = useState<MachineProfile>(cloneGenericProfile()),
+    [profiles, setProfiles] = useState<MachineProfile[]>([cloneAleProfile(), cloneGenericProfile()]),
+    [profile, setProfile] = useState<MachineProfile>(cloneAleProfile()),
     [snapshot, setSnapshot] = useState(emptySnapshot),
     [stateIndex, setStateIndex] = useState(0),
     [playing, setPlaying] = useState(false),
     [speed, setSpeed] = useState(1),
     [sequence, setSequence] = useState(false),
     [toolDiameter, setToolDiameter] = useState(initialPrograms[0]?.toolDiameter ?? 1),
-    [jogStep, setJogStep] = useState(1),
+    [jogStepPreset, setJogStepPreset] = useState("1"),
+    [customJogStep, setCustomJogStep] = useState(0.5),
+    [jogFeed, setJogFeed] = useState(100),
+    [returnClearance, setReturnClearance] = useState(5),
+    [probeSettings, setProbeSettings] = useState<ProbeSettings>({
+      mode: "plate",
+      plateThickness: 0.8,
+      searchFeed: 50,
+      maxTravel: 10,
+      retractHeight: 2,
+      doubleProbe: true,
+      secondFeed: 10,
+    }),
     [message, setMessage] = useState("");
   const transportRef = useRef<VirtualGrblTransport | null>(null),
     sessionRef = useRef<GrblSession | null>(null);
@@ -158,7 +177,7 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
     setToolDiameter(program?.toolDiameter ?? 1);
   }, [selected, program?.name]);
 
-  const changeProfile = (key: keyof MachineProfile, value: string | number | boolean) =>
+  const changeProfile = (key: keyof MachineProfile, value: string | number | boolean | null) =>
     setProfile((current) => ({ ...current, [key]: value, updatedAt: new Date().toISOString() }));
   const changeLimit = (
     axis: "limitsX" | "limitsY" | "limitsZ",
@@ -167,7 +186,7 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
   ) =>
     setProfile((current) => ({
       ...current,
-      [axis]: { ...current[axis], [edge]: value },
+      [axis]: current[axis] ? { ...current[axis], [edge]: value } : null,
       updatedAt: new Date().toISOString(),
     }));
   const run = async (action: () => Promise<void>) => {
@@ -195,6 +214,7 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
     }
   };
   const active = report?.states[stateIndex];
+  const jogStep = jogStepPreset === "custom" ? customJogStep : Number(jogStepPreset);
 
   return (
     <section className="machine-workspace">
@@ -270,30 +290,53 @@ export function MachineWorkspace({ initialPrograms, manufacturing, onClose }: Pr
             <button onClick={() => void run(() => sessionRef.current!.interrupt())}>Interrompre</button>
             <button onClick={() => void run(() => sessionRef.current!.reset())}>Reset virtuel</button>
           </div>
-          <div className="controller-progress"><span>{snapshot.completed}/{snapshot.total} lignes</span><progress max={1} value={snapshot.progress} /><span>Buffer {snapshot.bufferUsed}/{snapshot.bufferSize} octets</span></div>
+          <div className="controller-progress"><span>{snapshot.completed}/{snapshot.total} lignes</span><progress max={1} value={snapshot.progress} /><span>Buffer {snapshot.bufferIndicative ? "virtuel " : ""}{snapshot.bufferUsed}/{snapshot.bufferSize} octets</span></div>
           <div className="coordinate-grid"><span>MPos X {snapshot.mpos.x.toFixed(3)}</span><span>Y {snapshot.mpos.y.toFixed(3)}</span><span>Z {snapshot.mpos.z.toFixed(3)}</span><span>WPos X {snapshot.wpos.x.toFixed(3)}</span><span>Y {snapshot.wpos.y.toFixed(3)}</span><span>Z {snapshot.wpos.z.toFixed(3)}</span></div>
+          <p className={snapshot.positionConfirmed?"position-confirmed":"position-uncertain"}>{snapshot.positionConfirmed?"Position confirmée manuellement pour cette simulation":"Position machine non confirmée — sans homing, elle n’est pas fiable après connexion ou reset"}</p>
           <div className="jog-panel">
             <h3>Déplacements simulés</h3>
             <label>Pas
-              <select aria-label="Pas de déplacement simulé" value={jogStep} onChange={(event)=>setJogStep(Number(event.target.value))}>
-                {[0.01,0.1,1,10].map(value=><option value={value} key={value}>{value} mm</option>)}
+              <select aria-label="Pas de déplacement simulé" value={jogStepPreset} onChange={(event)=>setJogStepPreset(event.target.value)}>
+                {[0.01,0.1,1,10].map(value=><option value={String(value)} key={value}>{value} mm</option>)}
+                <option value="custom">Personnalisé</option>
               </select>
             </label>
-            {(["X","Y","Z"] as const).map(axis=><div key={axis}><span>{axis}</span><button onClick={()=>void run(()=>sessionRef.current!.jog(axis,-jogStep,100))}>−{jogStep}</button><button onClick={()=>void run(()=>sessionRef.current!.jog(axis,jogStep,100))}>+{jogStep}</button></div>)}
-            <button onClick={()=>void run(()=>sessionRef.current!.setWorkZero(["X","Y","Z"]))}>Origine XYZ virtuelle</button>
+            {jogStepPreset==="custom"&&<label>Pas personnalisé<input aria-label="Pas personnalisé" type="number" min="0.001" max="100" step="0.001" value={customJogStep} onChange={(event)=>setCustomJogStep(event.target.valueAsNumber)} /></label>}
+            <label>Vitesse de jog<input aria-label="Vitesse de déplacement simulé" type="number" min="1" max="10000" value={jogFeed} onChange={(event)=>setJogFeed(event.target.valueAsNumber)} /></label>
+            {(["X","Y","Z"] as const).map(axis=><div key={axis}><span>{axis}</span><button onClick={()=>void run(()=>sessionRef.current!.jog(axis,-jogStep,jogFeed))}>−{jogStep}</button><button onClick={()=>void run(()=>sessionRef.current!.jog(axis,jogStep,jogFeed))}>+{jogStep}</button></div>)}
+            <button onClick={()=>void run(()=>sessionRef.current!.cancelJog())}>Annuler le jog virtuel</button>
+            <div className="zero-actions">{(["X","Y","Z"] as const).map(axis=><button key={axis} onClick={()=>void run(()=>sessionRef.current!.setWorkZero([axis]))}>Zéro {axis}</button>)}<button onClick={()=>void run(()=>sessionRef.current!.setWorkZero(["X","Y"]))}>Zéro XY</button></div>
+            <button onClick={()=>void run(async()=>sessionRef.current!.confirmPosition())}>Confirmer position et espace virtuels</button>
+            <label>Dégagement retour origine<input aria-label="Dégagement retour origine" type="number" min="0.1" max="100" value={returnClearance} onChange={(event)=>setReturnClearance(event.target.valueAsNumber)} /></label>
+            <button onClick={()=>void run(()=>sessionRef.current!.returnToWorkOrigin(returnClearance))}>Retour XY0 après dégagement Z</button>
           </div>
           <h3>Profil machine</h3>
           <select aria-label="Profil machine" value={profile.id} onChange={(event)=>{const value=profiles.find(item=>item.id===event.target.value);if(value)setProfile(value)}}>{profiles.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>
-          <p className="indicative-warning">Valeurs indicatives — courses réelles non mesurées.</p>
+          <p className="indicative-warning">Les champs vides sont non confirmés. Aucune valeur commerciale 3018 n’est utilisée comme mesure réelle.</p>
           <label>Nom du profil<input aria-label="Nom du profil machine" value={profile.name} onChange={(event)=>changeProfile("name",event.target.value)} /></label>
-          <label>Firmware déclaré<input aria-label="Firmware déclaré" value={profile.firmware} onChange={(event)=>changeProfile("firmware",event.target.value)} /></label>
-          <label>Configuration de l’origine<select aria-label="Configuration de l’origine" value={profile.origin} onChange={(event)=>changeProfile("origin",event.target.value as MachineProfile["origin"])}><option value="unknown">Inconnue</option><option value="front-left-top">Avant gauche · dessus</option><option value="front-right-top">Avant droite · dessus</option><option value="center-top">Centre · dessus</option></select></label>
-          {(["travelX","travelY","travelZ","maxFeedXY","maxFeedZ","acceleration","maxSpindle","rxBuffer","baudRate"] as const).map(key=><label key={key}>{key}<input aria-label={`Profil ${key}`} type="number" value={profile[key]} onChange={(event)=>changeProfile(key,event.target.valueAsNumber)} /></label>)}
-          {(["limitsX","limitsY","limitsZ"] as const).map((axis)=><div className="profile-limits" key={axis}><span>{axis}</span>{(["min","max"] as const).map(edge=><label key={edge}>{edge}<input aria-label={`${axis} ${edge}`} type="number" value={profile[axis][edge]} onChange={(event)=>changeLimit(axis,edge,event.target.valueAsNumber)} /></label>)}</div>)}
+          <label>Firmware déclaré<input aria-label="Firmware déclaré" placeholder="Inconnu — relever avec $I" value={profile.firmware??""} onChange={(event)=>changeProfile("firmware",event.target.value||null)} /></label>
+          <label>Configuration de l’origine<select aria-label="Configuration de l’origine" value={profile.origin} onChange={(event)=>changeProfile("origin",event.target.value as MachineProfile["origin"])}><option value="unknown">Inconnue</option><option value="manual-xy">XY manuels · sans homing</option><option value="front-left-top">Avant gauche · dessus</option><option value="front-right-top">Avant droite · dessus</option><option value="center-top">Centre · dessus</option></select></label>
+          {(["travelX","travelY","travelZ","maxFeedXY","maxFeedZ","acceleration","maxSpindle","rxBuffer","baudRate"] as const).map(key=><label key={key}>{key}<input aria-label={`Profil ${key}`} placeholder="Inconnu" type="number" value={profile[key]??""} onChange={(event)=>changeProfile(key,event.currentTarget.value===""?null:event.currentTarget.valueAsNumber)} /></label>)}
+          {(["limitsX","limitsY","limitsZ"] as const).map((axis)=>profile[axis]?<div className="profile-limits" key={axis}><span>{axis}</span>{(["min","max"] as const).map(edge=><label key={edge}>{edge}<input aria-label={`${axis} ${edge}`} type="number" value={profile[axis]![edge]} onChange={(event)=>changeLimit(axis,edge,event.target.valueAsNumber)} /></label>)}</div>:<div className="profile-limits unknown-limits" key={axis}><span>{axis}</span><em>Inconnues — diagnostic P4 requis</em></div>)}
           <label><input type="checkbox" checked={profile.limitSwitches} onChange={(event)=>changeProfile("limitSwitches",event.target.checked)} /> Fins de course présentes</label>
           <label><input type="checkbox" checked={profile.zProbe} onChange={(event)=>changeProfile("zProbe",event.target.checked)} /> Sonde Z présente</label>
+          <label>Homing<select aria-label="Disponibilité du homing" value={profile.homingAvailable===null?"unknown":String(profile.homingAvailable)} onChange={(event)=>changeProfile("homingAvailable",event.target.value==="unknown"?null:event.target.value==="true")}><option value="unknown">Non confirmé</option><option value="false">Indisponible</option><option value="true">Disponible</option></select></label>
+          <label>Épaisseur plaque de palpage<input aria-label="Épaisseur plaque de palpage" type="number" min="0" max="20" step="0.01" value={profile.probePlateThickness??""} onChange={(event)=>changeProfile("probePlateThickness",event.currentTarget.value===""?null:event.currentTarget.valueAsNumber)} /></label>
           <button onClick={()=>{const copy={...structuredClone(profile),id:`machine-${crypto.randomUUID()}`,name:`${profile.name} · copie`,updatedAt:new Date().toISOString()};setProfiles(current=>[...current,copy]);setProfile(copy)}}>Dupliquer le profil</button>
           <button onClick={()=>void run(async()=>{const valid=validateMachineProfile(profile),next=profiles.some(item=>item.id===valid.id)?profiles.map(item=>item.id===valid.id?valid:item):[...profiles,valid];await saveMachineProfiles(next);setProfiles(next);setMessage("Profil machine enregistré localement.")})}>Enregistrer le profil</button>
+          <section className="probe-preparation" aria-label="Préparation du palpage">
+            <h3>Palpage · préparation synthétique</h3>
+            <p className="virtual-only">AUCUN G38.2 · AUCUN MOUVEMENT RÉEL</p>
+            <label>Mode<select aria-label="Mode de palpage préparé" value={probeSettings.mode} onChange={(event)=>setProbeSettings(current=>({...current,mode:event.target.value as ProbeSettings["mode"],plateThickness:event.target.value==="direct-copper"?0:profile.probePlateThickness??0.8}))}><option value="plate">Plaque métallique</option><option value="direct-copper">Cuivre direct · à qualifier</option></select></label>
+            <label>Épaisseur de contact<input aria-label="Épaisseur de contact" type="number" min="0" max="20" step="0.01" value={probeSettings.plateThickness} disabled={probeSettings.mode==="direct-copper"} onChange={(event)=>setProbeSettings(current=>({...current,plateThickness:event.target.valueAsNumber}))} /></label>
+            <label>Vitesse de recherche<input aria-label="Vitesse de recherche de palpage" type="number" value={probeSettings.searchFeed} onChange={(event)=>setProbeSettings(current=>({...current,searchFeed:event.target.valueAsNumber}))} /></label>
+            <label>Distance maximale<input aria-label="Distance maximale de palpage" type="number" value={probeSettings.maxTravel} onChange={(event)=>setProbeSettings(current=>({...current,maxTravel:event.target.valueAsNumber}))} /></label>
+            <label>Hauteur de dégagement<input aria-label="Hauteur de dégagement de palpage" type="number" value={probeSettings.retractHeight} onChange={(event)=>setProbeSettings(current=>({...current,retractHeight:event.target.valueAsNumber}))} /></label>
+            <label><input type="checkbox" checked={probeSettings.doubleProbe} onChange={(event)=>setProbeSettings(current=>({...current,doubleProbe:event.target.checked}))} /> Double palpage préparé</label>
+            <label>Vitesse second palpage<input aria-label="Vitesse du second palpage" type="number" value={probeSettings.secondFeed} onChange={(event)=>setProbeSettings(current=>({...current,secondFeed:event.target.valueAsNumber}))} /></label>
+            <button onClick={()=>void run(async()=>{validateProbeSettings(probeSettings);setMessage("Paramètres de palpage synthétiques cohérents. Sonde non testée matériellement.")})}>Valider les paramètres synthétiques</button>
+            <div className="probe-statuses"><span>Sonde non testée</span><span>Cuivre direct : à qualifier</span><span>Auto-Level : à qualifier</span><span>Carte de hauteur : absente</span></div>
+          </section>
           <h3>Console virtuelle</h3>
           <div className="grbl-console" role="log" aria-label="Console GRBL virtuelle">{snapshot.log.map(entry=><div key={entry.id}><span>{entry.direction}</span> {entry.text}</div>)}</div>
           {message && <p className="machine-message" role="alert">{message}</p>}

@@ -11,6 +11,7 @@ import {
   EMPTY_AUTO_LEVEL,
   type AutoLevelProjectState,
 } from "./model";
+import { synchronizeOperationSides } from "./transforms";
 import { validateHeightMap, type HeightMap } from "../probe/height-map";
 const fail = (message: string): never => {
   throw new Error(message);
@@ -140,7 +141,7 @@ export function validateProject(value: unknown): Project {
     };
   });
   const tools = array(p.tools, 100).map(validateTool);
-  const operations: Operation[] = array(p.operations, 50).map((v) => {
+  const rawOperations: Operation[] = array(p.operations, 50).map((v) => {
     const o = obj(v);
     const layerId = str(o.layerId);
     const layer = layers.find((candidate) => candidate.id === layerId);
@@ -162,6 +163,7 @@ export function validateProject(value: unknown): Project {
       params: validateParams(o.params),
     };
   });
+  const operations = synchronizeOperationSides(layers, rawOperations);
   unique(layers);
   if (new Set(layers.map(l=>l.name)).size !== layers.length) fail("Noms de fichiers dupliqués");
   unique(tools);
@@ -178,6 +180,11 @@ export function validateProject(value: unknown): Project {
     display = { ...DEFAULT_DISPLAY } as DisplayPrefs;
   for (const key of ["grid", "paths", "rapids", "swept", "compare"] as const)
     display[key] = bool(d[key]);
+  display.viewMode = one(d.viewMode ?? DEFAULT_DISPLAY.viewMode, [
+    "source",
+    "physical",
+    "machining",
+  ]);
   display.leftWidth = num(d.leftWidth, 220, 480);
   display.rightWidth = num(d.rightWidth, 260, 480);
   display.speed = num(d.speed, 0.25, 8);
@@ -204,6 +211,10 @@ export function validateProject(value: unknown): Project {
     m.mirrorAxisX === null || m.mirrorAxisX === undefined
       ? null
       : num(m.mirrorAxisX, -1000, 1000);
+  const mirrorAxisY =
+    m.mirrorAxisY === null || m.mirrorAxisY === undefined
+      ? null
+      : num(m.mirrorAxisY, -1000, 1000);
   const manufacturing = {
     stockConfigured:
       typeof m.stockConfigured === "boolean"
@@ -252,9 +263,10 @@ export function validateProject(value: unknown): Project {
     zOrigin: one(m.zOrigin ?? DEFAULT_MANUFACTURING.zOrigin, ["copper-top"]),
     bottomTransform: one(
       m.bottomTransform ?? DEFAULT_MANUFACTURING.bottomTransform,
-      ["none", "mirror-x"],
+      ["none", "mirror-x", "mirror-y"],
     ),
     mirrorAxisX: mirrorAxis,
+    mirrorAxisY,
     forbiddenZones,
   } as const;
   const selectedOperation =

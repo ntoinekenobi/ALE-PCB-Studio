@@ -718,6 +718,37 @@ pre {
 .selected-tool-card strong { color: #ecf7f4; font-size: 12px; }
 .selected-tool-card b { color: #8ce3ce; font-family: ui-monospace, monospace; }
 .selected-tool-card em { color: #e2bd83; font-style: normal; }
+.derived-field output {
+  display: block;
+  margin-top: 5px;
+  padding: 8px 10px;
+  border: 1px solid #47616d;
+  border-radius: 5px;
+  background: #132730;
+  color: #e8f2f5;
+  font-weight: 650;
+}
+.derived-field small { display: block; margin-top: 5px; color: #8fa8b2; }
+.transform-control {
+  margin-bottom: 14px;
+  padding: 11px;
+  border: 1px solid #5b756e;
+  border-radius: 6px;
+  background: #102724;
+}
+.effective-transform,
+.recommendation { margin: 7px 0 0; font-size: 10px; line-height: 1.45; }
+.effective-transform { color: #a7c8c0; }
+.effective-transform strong { color: #78ddc5; }
+.recommendation { color: #e3bd7f; }
+.view-mode-select {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: #9fb3bc;
+}
+.view-mode-select select { min-width: 175px; }
 .field {
   display: block;
   font-size: 11px;

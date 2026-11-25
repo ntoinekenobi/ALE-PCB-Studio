@@ -75,9 +75,14 @@ export function calculate(request: Omit<CamRequest,'id'>): CamResult {
   const rawParsed=parseCopper(request.gerber)
   const transform=request.transform
   const matrix: [number,number,number,number,number,number]=transform
-    ? transform.mirrorX
-      ? [-1,0,0,1,2*transform.axisX+transform.offsetX,transform.offsetY]
-      : [1,0,0,1,transform.offsetX,transform.offsetY]
+    ? [
+        transform.mirrorX?-1:1,
+        0,
+        0,
+        transform.mirrorY?-1:1,
+        (transform.mirrorX?2*transform.axisX:0)+transform.offsetX,
+        (transform.mirrorY?2*transform.axisY:0)+transform.offsetY,
+      ]
     : [1,0,0,1,0,0]
   const mapPoint=<T extends {x:number;y:number}>(p:T):T=>({
     ...p,

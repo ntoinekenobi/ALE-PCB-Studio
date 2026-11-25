@@ -32,6 +32,12 @@ import {
 } from "./project/validation";
 import * as storage from "./project/storage";
 import { simulationPosition } from "./project/simulation";
+import {
+  copperTransformLabel,
+  singleCopperSide,
+  synchronizeOperationSides,
+  type CopperTransform,
+} from "./project/transforms";
 import { WorkerClient } from "./workshop/worker-client";
 import { BoardStage } from "./workshop/BoardStage";
 import { Modal } from "./workshop/Modal";
@@ -155,7 +161,10 @@ export default function App() {
       next = { ...next, autoLevel: { map: invalidateHeightMap(next.autoLevel.map, "Projet, plaque ou paramètres d’usinage modifiés"), compensatedPrograms: [] } };
     replace(next);
   }
-  function display(key: keyof DisplayPrefs, value: number | boolean) {
+  function display(
+    key: keyof DisplayPrefs,
+    value: DisplayPrefs[keyof DisplayPrefs],
+  ) {
     edit((p) => ({ ...p, display: { ...p.display, [key]: value } }), false);
   }
   useEffect(() => {
@@ -236,17 +245,19 @@ export default function App() {
         layers: next.layers,
       });
       if (ticket !== job.current) return;
-      const ops = [...next.operations];
+      let ops = [...next.operations];
       for (const layer of parsed.layers)
         if (
           addOperations &&
-          layer.kind === "top" &&
+          (layer.kind === "top" || layer.kind === "bottom") &&
           !ops.some((o) => o.layerId === layer.id) &&
           next.tools.length
         )
           ops.push(createOperation(layer, next.tools));
+      ops = synchronizeOperationSides(parsed.layers, ops);
       const ready = {
         ...current.current,
+        layers: parsed.layers,
         operations: ops,
         selectedOperation: ops.some((o) => o.id === next.selectedOperation)
           ? next.selectedOperation
@@ -616,15 +627,22 @@ export default function App() {
       }
       edit((project) => ({
         ...project,
-        operations: [...project.operations, ...operations],
+        operations: synchronizeOperationSides(project.layers, [
+          ...project.operations,
+          ...operations,
+        ]),
         selectedOperation: operations[0].id,
       }));
       return;
     }
     const operation = createOperation(layer, p.tools, kind);
+    const operations = synchronizeOperationSides(p.layers, [
+      ...p.operations,
+      operation,
+    ]);
     edit((p) => ({
       ...p,
-      operations: [...p.operations, operation],
+      operations,
       selectedOperation: operation.id,
     }));
   }
@@ -1338,22 +1356,15 @@ export default function App() {
                   aria-label="Couche de l’opération"
                   value={op.layerId}
                   onChange={(e) => {
-                    const nextLayer = project.layers.find(
-                      (layer) => layer.id === e.target.value,
-                    );
                     edit((p) => ({
                       ...p,
-                      operations: p.operations.map((o) =>
-                        o.id === op.id
-                          ? {
-                              ...o,
-                              layerId: e.target.value,
-                              side:
-                                nextLayer?.kind === "bottom"
-                                  ? "bottom"
-                                  : o.side,
-                            }
-                          : o,
+                      operations: synchronizeOperationSides(
+                        p.layers,
+                        p.operations.map((o) =>
+                          o.id === op.id
+                            ? { ...o, layerId: e.target.value }
+                            : o,
+                        ),
                       ),
                     }));
                   }}
@@ -1373,53 +1384,56 @@ export default function App() {
                     ))}
                 </select>
               </label>
-              <label className="field">
-                Face d’usinage
-                <select
-                  aria-label="Face d’usinage"
-                  value={op.side}
-                  onChange={(event) =>
-                    edit((p) => ({
-                      ...p,
-                      operations: p.operations.map((operation) =>
-                        operation.id === op.id
-                          ? {
-                              ...operation,
-                              side: event.target.value as "top" | "bottom",
-                            }
-                          : operation,
-                      ),
-                    }))
-                  }
-                >
-                  <option value="top">Dessus · F.Cu</option>
-                  <option value="bottom">Dessous · B.Cu</option>
-                </select>
-              </label>
+              <div className="field derived-field">
+                <span>Face physique à usiner</span>
+                <output aria-label="Face d’usinage">
+                  {op.side === "bottom" ? "Dessous · B.Cu" : "Dessus · F.Cu"}
+                </output>
+                <small>
+                  Déduite du rôle de la couche cuivre
+                  {singleCopperSide(project.layers)
+                    ? " et appliquée aux perçages et au contour"
+                    : ""}
+                  .
+                </small>
+              </div>
               {op.side === "bottom" && (
-                <label className="field">
-                  Transformation de la face inférieure
-                  <select
-                    aria-label="Transformation B.Cu"
-                    value={project.manufacturing.bottomTransform}
-                    onChange={(event) =>
-                      edit((p) => ({
-                        ...p,
-                        manufacturing: {
-                          ...p.manufacturing,
-                          bottomTransform: event.target.value as
-                            | "none"
-                            | "mirror-x",
-                        },
-                      }))
-                    }
-                  >
-                    <option value="none">Aucune transformation</option>
-                    <option value="mirror-x">
-                      Miroir X explicite autour du contour
-                    </option>
-                  </select>
-                </label>
+                <section className="transform-control">
+                  <label className="field">
+                    Transformation pour la fabrication
+                    <select
+                      aria-label="Transformation B.Cu"
+                      value={project.manufacturing.bottomTransform}
+                      onChange={(event) =>
+                        edit((p) => ({
+                          ...p,
+                          manufacturing: {
+                            ...p.manufacturing,
+                            bottomTransform: event.target.value as CopperTransform,
+                          },
+                        }))
+                      }
+                    >
+                      <option value="none">
+                        Aucune transformation — fichier déjà orienté pour l’usinage
+                      </option>
+                      <option value="mirror-x">
+                        Miroir horizontal — retournement gauche/droite (recommandé B.Cu standard)
+                      </option>
+                      <option value="mirror-y">
+                        Miroir vertical — retournement haut/bas
+                      </option>
+                    </select>
+                  </label>
+                  <p className="effective-transform" data-testid="effective-transform">
+                    Transformation effective : <strong>{copperTransformLabel(project.manufacturing.bottomTransform)}</strong>
+                  </p>
+                  {project.manufacturing.bottomTransform === "none" && (
+                    <p className="recommendation">
+                      Pour un Gerber B.Cu standard non préalablement inversé, utilisez le miroir horizontal.
+                    </p>
+                  )}
+                </section>
               )}
               <fieldset disabled={busy === "import"}>
                 <legend>Géométrie de l’outil</legend>
@@ -1848,42 +1862,52 @@ export default function App() {
                   ...p,
                   manufacturing: {
                     ...p.manufacturing,
-                    bottomTransform: event.target.value as
-                      | "none"
-                      | "mirror-x",
+                    bottomTransform: event.target.value as CopperTransform,
                   },
                 }))
               }
             >
-              <option value="none">Aucune</option>
-              <option value="mirror-x">Miroir X explicite</option>
+              <option value="none">
+                Aucune transformation — fichier déjà orienté pour l’usinage
+              </option>
+              <option value="mirror-x">
+                Miroir horizontal — retournement gauche/droite
+              </option>
+              <option value="mirror-y">
+                Miroir vertical — retournement haut/bas
+              </option>
             </select>
           </label>
-          <label className="field compact-field">
-            <span>Axe X du miroir — vide = centre du contour</span>
-            <div className="number-field">
-              <input
-                aria-label="Axe X du miroir"
-                type="number"
-                step="0.1"
-                value={project.manufacturing.mirrorAxisX ?? ""}
-                placeholder="Automatique"
-                onChange={(event) =>
-                  edit((p) => ({
-                    ...p,
-                    manufacturing: {
-                      ...p.manufacturing,
-                      mirrorAxisX:
-                        event.target.value === ""
-                          ? null
-                          : event.target.valueAsNumber,
-                    },
-                  }))
-                }
-              />
-              <span>mm</span>
-            </div>
-          </label>
+          {(["X", "Y"] as const).map((axis) => {
+            const key = axis === "X" ? "mirrorAxisX" : "mirrorAxisY";
+            return (
+              <label className="field compact-field" key={axis}>
+                <span>Axe {axis} du miroir — vide = centre du contour</span>
+                <div className="number-field">
+                  <input
+                    aria-label={`Axe ${axis} du miroir`}
+                    type="number"
+                    step="0.1"
+                    value={project.manufacturing[key] ?? ""}
+                    placeholder="Automatique"
+                    onChange={(event) =>
+                      edit((p) => ({
+                        ...p,
+                        manufacturing: {
+                          ...p.manufacturing,
+                          [key]:
+                            event.target.value === ""
+                              ? null
+                              : event.target.valueAsNumber,
+                        },
+                      }))
+                    }
+                  />
+                  <span>mm</span>
+                </div>
+              </label>
+            );
+          })}
           <h3>Zones interdites · fixations</h3>
           {project.manufacturing.forbiddenZones.map((zone) => (
             <div className="forbidden-zone" key={zone.id}>

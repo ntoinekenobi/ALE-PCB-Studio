@@ -528,6 +528,10 @@ test("sélectionne T01 sur un Gerber utilisateur importé seul et invalide le ca
     });
 
   const toolSelector = page.getByLabel("Outil d’usinage", { exact: true });
+  await expect(page.getByLabel("Face d’usinage", { exact: true })).toHaveText(
+    "Dessus · F.Cu",
+  );
+  await expect(page.getByLabel("Transformation B.Cu")).toHaveCount(0);
   await expect(toolSelector).toHaveValue("cncfraises-pj1d30evomax");
   await expect(page.getByTestId("selected-operation-tool")).toContainText(
     "PJ1D30EVOMAX",
@@ -557,6 +561,79 @@ test("sélectionne T01 sur un Gerber utilisateur importé seul et invalide le ca
     toolSelector.locator('option[value="cncfraises-fc2d1004ftevo"]'),
   ).toHaveCount(0);
   await expect(toolSelector.locator('option[value^="drill"]')).toHaveCount(0);
+});
+
+test("crée directement l’isolation d’un unique Gerber B.Cu et explicite ses trois vues", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const gerber = await fs.readFile(fixture("demo-F_Cu.gbr"));
+  await page
+    .getByLabel("Importer Gerber et Excellon", { exact: true })
+    .setInputFiles({
+      name: "Mon-circuit-B_Cu.gbr",
+      mimeType: "text/plain",
+      buffer: gerber,
+    });
+
+  await expect(page.locator(".operation-list > div")).toHaveCount(1);
+  await expect(page.getByLabel("Couche de l’opération")).toHaveValue(/.+/);
+  await expect(page.getByLabel("Face d’usinage", { exact: true })).toHaveText(
+    "Dessous · B.Cu",
+  );
+  await expect(page.getByLabel("Transformation B.Cu")).toHaveValue("none");
+  await expect(page.getByTestId("effective-transform")).toContainText(
+    "Aucune transformation",
+  );
+  await expect(page.getByText(/Gerber B.Cu standard/)).toBeVisible();
+
+  await page.getByLabel("Vue géométrique").selectOption("source");
+  await expect(page.getByTestId("view-transformation")).toContainText(
+    "coordonnées du fichier Gerber",
+  );
+  await page.getByLabel("Transformation B.Cu").selectOption("mirror-x");
+  await page.getByLabel("Vue géométrique").selectOption("physical");
+  await expect(page.getByTestId("view-transformation")).toContainText(
+    "Vue physique côté cuivre",
+  );
+  await expect(page.getByTestId("view-transformation")).toContainText(
+    "gauche/droite",
+  );
+  await page.getByLabel("Vue géométrique").selectOption("machining");
+  await expect(page.getByTestId("view-transformation")).toContainText(
+    "Vue d’usinage et G-Code",
+  );
+  await page
+    .getByRole("button", { name: "Calculer les trajectoires", exact: true })
+    .click();
+  await expect(status(page)).toHaveText("Calcul vérifié");
+  await page.getByLabel("Transformation B.Cu").selectOption("mirror-y");
+  await expect(status(page)).toHaveText("Trajectoires à recalculer");
+  await expect(
+    page.getByRole("button", { name: "Exporter le G-Code GRBL", exact: true }),
+  ).toBeDisabled();
+});
+
+test("un Gerber renommé crée son isolation dès que son rôle B.Cu est identifié", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const gerber = await fs.readFile(fixture("demo-F_Cu.gbr"));
+  await page
+    .getByLabel("Importer Gerber et Excellon", { exact: true })
+    .setInputFiles({
+      name: "Cuivre_CNC.gbr",
+      mimeType: "text/plain",
+      buffer: gerber,
+    });
+  await expect(page.getByLabel("Rôle Cuivre_CNC.gbr")).toHaveValue("unknown");
+  await expect(page.locator(".operation-list > div")).toHaveCount(0);
+  await page.getByLabel("Rôle Cuivre_CNC.gbr").selectOption("bottom");
+  await expect(page.locator(".operation-list > div")).toHaveCount(1);
+  await expect(page.getByLabel("Face d’usinage", { exact: true })).toHaveText(
+    "Dessous · B.Cu",
+  );
+  await expect(page.getByLabel("Couche de l’opération")).toHaveValue(/.+/);
 });
 
 test("P1 calcul local sans origines distantes, interface étroite sans débordement", async ({

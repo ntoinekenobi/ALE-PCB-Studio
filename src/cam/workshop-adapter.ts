@@ -45,6 +45,10 @@ import type {
   WorkshopResult,
 } from "../project/model";
 import { parseGerberJob } from "../project/detection";
+import {
+  copperTransformLabel,
+  transformPoint,
+} from "../project/transforms";
 import { validateParams, validateTool } from "../project/validation";
 
 export function boundsOf(points: Point[]): Bounds {
@@ -92,7 +96,7 @@ export function parseLayer(layer: Layer): LayerGeometry {
     );
   if (layer.kind === "bottom")
     warnings.push(
-      "Vue commune depuis le dessus, sans miroir. CAM face inférieure non qualifié en P1.",
+      "Coordonnées originales B.Cu conservées ; la transformation de fabrication reste explicite.",
     );
   if (layer.kind === "outline") {
     const ends = strokes.flatMap((p) =>
@@ -211,35 +215,32 @@ function operationMachine(op: Operation): MachineProfile {
   };
 }
 
-function sourceMirrorAxis(project: Project, source: Layer): number {
-  if (project.manufacturing.mirrorAxisX !== null)
-    return project.manufacturing.mirrorAxisX;
+function sourceMirrorAxes(project: Project, source: Layer) {
   const outline = project.layers.find((layer) => layer.kind === "outline");
   const parsed = outline ? parseLayer(outline) : parseLayer(source);
-  return (parsed.bounds.minX + parsed.bounds.maxX) / 2;
+  return {
+    x:
+      project.manufacturing.mirrorAxisX ??
+      (parsed.bounds.minX + parsed.bounds.maxX) / 2,
+    y:
+      project.manufacturing.mirrorAxisY ??
+      (parsed.bounds.minY + parsed.bounds.maxY) / 2,
+  };
 }
 
 function operationTransform(project: Project, op: Operation, source: Layer) {
+  const axes = sourceMirrorAxes(project, source);
   return {
     mirrorX:
       op.side === "bottom" &&
       project.manufacturing.bottomTransform === "mirror-x",
-    axisX: sourceMirrorAxis(project, source),
+    mirrorY:
+      op.side === "bottom" &&
+      project.manufacturing.bottomTransform === "mirror-y",
+    axisX: axes.x,
+    axisY: axes.y,
     offsetX: project.manufacturing.placementX,
     offsetY: project.manufacturing.placementY,
-  };
-}
-
-function transformPoint(
-  point: Point,
-  transform: ReturnType<typeof operationTransform>,
-): Point {
-  return {
-    x:
-      (transform.mirrorX
-        ? 2 * transform.axisX - point.x
-        : point.x) + transform.offsetX,
-    y: point.y + transform.offsetY,
   };
 }
 
@@ -445,7 +446,11 @@ function finishResult(
     length,
     estimatedSeconds,
     rapidSeconds,
-    geometryReport: report,
+    geometryReport: [
+      `Face : ${op.side}`,
+      `Transformation effective : ${op.side === "bottom" ? copperTransformLabel(project.manufacturing.bottomTransform) : "Aucune transformation — face F.Cu"}`,
+      ...report,
+    ],
   };
 }
 
@@ -856,7 +861,7 @@ export function calculateWorkshop(
     rapidSeconds,
     geometryReport: [
       `Face : ${op.side}`,
-      `Transformation B.Cu : ${project.manufacturing.bottomTransform}`,
+      `Transformation effective : ${op.side === "bottom" ? copperTransformLabel(project.manufacturing.bottomTransform) : "Aucune transformation — face F.Cu"}`,
       `Placement XY : ${project.manufacturing.placementX.toFixed(3)} / ${project.manufacturing.placementY.toFixed(3)} mm`,
       `Largeur d’isolation : ${(
         diameter *
@@ -929,7 +934,7 @@ export function calculateManufacturingPackage(
     `Plaque brute : ${project.manufacturing.stockWidth} × ${project.manufacturing.stockHeight} × ${project.manufacturing.stockThickness} mm`,
     `Cuivre : ${project.manufacturing.copperThickness} mm`,
     `Origine : X${project.manufacturing.stockOriginX} Y${project.manufacturing.stockOriginY}, Z0 au dessus du cuivre`,
-    `Transformation B.Cu : ${project.manufacturing.bottomTransform}`,
+    `Transformation B.Cu configurée : ${copperTransformLabel(project.manufacturing.bottomTransform)}`,
     "",
     "## Ordre des opérations",
     ...programs.map(

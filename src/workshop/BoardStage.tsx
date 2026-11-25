@@ -9,6 +9,10 @@ import type {
   WorkshopResult,
 } from "../project/model";
 import { simulationPosition } from "../project/simulation";
+import {
+  copperTransformLabel,
+  transformPoint,
+} from "../project/transforms";
 import { t } from "../i18n/fr";
 
 interface Props {
@@ -19,7 +23,10 @@ interface Props {
   display: DisplayPrefs;
   manufacturing: ManufacturingSetup;
   operation: Operation | undefined;
-  setDisplay: (key: keyof DisplayPrefs, value: boolean) => void;
+  setDisplay: (
+    key: keyof DisplayPrefs,
+    value: DisplayPrefs[keyof DisplayPrefs],
+  ) => void;
 }
 const colors = {
   top: "#ce985e",
@@ -68,18 +75,47 @@ export function BoardStage({
   }, [geometry, layers]);
   const mirrorAxis =
     manufacturing.mirrorAxisX ??
-    (bounds ? (bounds.minX + bounds.maxX) / 2 : 0);
-  const displayPoint = (point: Point, layer: Layer): Point => {
-    const mirror =
-      operation?.side === "bottom" &&
-      manufacturing.bottomTransform === "mirror-x" &&
-      ["bottom", "drill", "outline"].includes(layer.kind);
-    return {
-      x:
-        (mirror ? 2 * mirrorAxis - point.x : point.x) +
-        manufacturing.placementX,
-      y: point.y + manufacturing.placementY,
-    };
+    (() => {
+      const reference =
+        geometry.find(
+          (item) =>
+            layers.find((layer) => layer.id === item.id)?.kind === "outline",
+        ) ?? geometry.find((item) => item.id === operation?.layerId);
+      return reference
+        ? (reference.bounds.minX + reference.bounds.maxX) / 2
+        : bounds
+          ? (bounds.minX + bounds.maxX) / 2
+          : 0;
+    })();
+  const mirrorAxisY =
+    manufacturing.mirrorAxisY ??
+    (() => {
+      const reference =
+        geometry.find(
+          (item) =>
+            layers.find((layer) => layer.id === item.id)?.kind === "outline",
+        ) ?? geometry.find((item) => item.id === operation?.layerId);
+      return reference
+        ? (reference.bounds.minY + reference.bounds.maxY) / 2
+        : bounds
+          ? (bounds.minY + bounds.maxY) / 2
+          : 0;
+    })();
+  const transformedView = display.viewMode !== "source";
+  const displayPoint = (point: Point): Point => {
+    if (!transformedView) return point;
+    return transformPoint(point, {
+      mirrorX:
+        operation?.side === "bottom" &&
+        manufacturing.bottomTransform === "mirror-x",
+      mirrorY:
+        operation?.side === "bottom" &&
+        manufacturing.bottomTransform === "mirror-y",
+      axisX: mirrorAxis,
+      axisY: mirrorAxisY,
+      offsetX: manufacturing.placementX,
+      offsetY: manufacturing.placementY,
+    });
   };
   const fit = () => {
     const visual = geometry.filter(
@@ -188,7 +224,7 @@ export function BoardStage({
     ctx.translate(size.w / 2, size.h / 2);
     ctx.scale(camera.scale, -camera.scale);
     ctx.translate(-camera.x, -camera.y);
-    if (manufacturing.stockConfigured) {
+    if (transformedView && manufacturing.stockConfigured) {
       ctx.fillStyle = "#233039";
       ctx.strokeStyle = "#8ba0aa";
       ctx.lineWidth = 1.5 / camera.scale;
@@ -205,7 +241,7 @@ export function BoardStage({
         manufacturing.stockHeight,
       );
     }
-    for (const zone of manufacturing.forbiddenZones) {
+    for (const zone of transformedView ? manufacturing.forbiddenZones : []) {
       ctx.fillStyle = "#ff596955";
       ctx.strokeStyle = "#ff7783";
       ctx.lineWidth = 1.5 / camera.scale;
@@ -238,7 +274,7 @@ export function BoardStage({
         ctx.setLineDash([5 / camera.scale, 3 / camera.scale]);
         for (const path of g.strokes) {
           ctx.beginPath();
-          path.map((point) => displayPoint(point, l)).forEach((v, i) =>
+          path.map((point) => displayPoint(point)).forEach((v, i) =>
               i ? ctx.lineTo(v.x, v.y) : ctx.moveTo(v.x, v.y),
             );
           ctx.stroke();
@@ -246,7 +282,7 @@ export function BoardStage({
         ctx.setLineDash([]);
       } else if (l.kind === "drill") {
         for (const h of g.drills) {
-          const point = displayPoint(h, l);
+          const point = displayPoint(h);
           ctx.beginPath();
           ctx.arc(point.x, point.y, h.diameter / 2, 0, Math.PI * 2);
           ctx.fillStyle = "#0c161d";
@@ -257,21 +293,26 @@ export function BoardStage({
         }
       } else {
         const active = result?.cam.board.name === l.name;
-        const source = display.compare && active ? result.preserved : g.copper;
-        const transformed = source.map((polygon) => ({
-          outer: polygon.outer.map((point) => displayPoint(point, l)),
+        const showPreserved =
+          display.viewMode === "machining" && display.compare && active;
+        const transformed = (showPreserved ? result!.preserved : g.copper).map((polygon) => ({
+          outer: polygon.outer.map((point) =>
+            showPreserved ? point : displayPoint(point),
+          ),
           holes: polygon.holes.map((hole) =>
-            hole.map((point) => displayPoint(point, l)),
+            hole.map((point) =>
+              showPreserved ? point : displayPoint(point),
+            ),
           ),
         }));
         drawSet(
-          display.compare && active ? source : transformed,
+          transformed,
           colors[l.kind],
           l.kind === "bottom" ? 0.65 : 1,
         );
       }
     }
-    if (result) {
+    if (result && display.viewMode === "machining") {
       if (display.swept) drawSet(result.swept, "#4de0c0", 0.35);
       if (display.paths) {
         ctx.lineJoin = "round";
@@ -307,7 +348,10 @@ export function BoardStage({
     manufacturing,
     operation,
   ]);
-  const toolPoint = result ? simulationPosition(result, progress) : null;
+  const toolPoint =
+    result && display.viewMode === "machining"
+      ? simulationPosition(result, progress)
+      : null;
   const end = points.length === 1 ? cursor : points[1],
     distance =
       points[0] && end
@@ -331,6 +375,23 @@ export function BoardStage({
             {t("measure")}
           </button>
         </div>
+        <label className="view-mode-select">
+          Vue
+          <select
+            aria-label="Vue géométrique"
+            value={display.viewMode}
+            onChange={(event) =>
+              setDisplay(
+                "viewMode",
+                event.target.value as DisplayPrefs["viewMode"],
+              )
+            }
+          >
+            <option value="source">Originale du Gerber</option>
+            <option value="physical">Physique côté cuivre</option>
+            <option value="machining">Utilisée pour l’usinage</option>
+          </select>
+        </label>
         <span data-testid="board-dimensions">
           {bounds
             ? `${(bounds.maxX - bounds.minX).toFixed(3)} × ${(bounds.maxY - bounds.minY).toFixed(3)} mm`
@@ -383,7 +444,13 @@ export function BoardStage({
       >
         <canvas
           ref={canvas}
-          aria-label="Cuivre, perçages, contours et trajectoires en coordonnées source"
+          aria-label={
+            display.viewMode === "source"
+              ? "Vue originale du Gerber en coordonnées source"
+              : display.viewMode === "physical"
+                ? "Vue physique du cuivre transformé"
+                : "Vue d’usinage correspondant au G-Code"
+          }
           role="img"
         />
         <svg
@@ -483,7 +550,11 @@ export function BoardStage({
             ? `X ${cursor.x.toFixed(3)}  Y ${cursor.y.toFixed(3)} mm`
             : "X —  Y —"}
         </span>
-        <span>{t("sourceFrame")}</span>
+        <span data-testid="view-transformation">
+          {display.viewMode === "source"
+            ? "Vue originale · coordonnées du fichier Gerber · aucune transformation"
+            : `${display.viewMode === "physical" ? "Vue physique côté cuivre" : "Vue d’usinage et G-Code"} · ${operation?.side === "bottom" ? copperTransformLabel(manufacturing.bottomTransform) : "Aucune transformation — face F.Cu"}`}
+        </span>
       </div>
     </section>
   );

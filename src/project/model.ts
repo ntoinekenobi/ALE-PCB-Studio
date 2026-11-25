@@ -102,8 +102,9 @@ export interface ManufacturingSetup {
   placementX: number;
   placementY: number;
   zOrigin: "copper-top";
-  bottomTransform: "none" | "mirror-x";
+  bottomTransform: "none" | "mirror-x" | "mirror-y";
   mirrorAxisX: number | null;
+  mirrorAxisY: number | null;
   forbiddenZones: ForbiddenZone[];
 }
 export interface DisplayPrefs {
@@ -112,6 +113,7 @@ export interface DisplayPrefs {
   rapids: boolean;
   swept: boolean;
   compare: boolean;
+  viewMode: "source" | "physical" | "machining";
   leftWidth: number;
   rightWidth: number;
   speed: number;
@@ -217,6 +219,7 @@ export const DEFAULT_MANUFACTURING: ManufacturingSetup = {
   zOrigin: "copper-top",
   bottomTransform: "none",
   mirrorAxisX: null,
+  mirrorAxisY: null,
   forbiddenZones: [],
 };
 export const DEFAULT_DISPLAY: DisplayPrefs = {
@@ -225,6 +228,7 @@ export const DEFAULT_DISPLAY: DisplayPrefs = {
   rapids: false,
   swept: false,
   compare: false,
+  viewMode: "machining",
   leftWidth: 270,
   rightWidth: 300,
   speed: 1,

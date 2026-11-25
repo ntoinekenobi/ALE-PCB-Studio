@@ -36,6 +36,11 @@ import {
   validateTool,
 } from "../../src/project/validation";
 import { simulationPosition } from "../../src/project/simulation";
+import {
+  copperTransformLabel,
+  synchronizeOperationSides,
+  transformPoint,
+} from "../../src/project/transforms";
 import { DEFAULT_TOOL } from "../../src/cam/contracts";
 const read = (name: string) =>
   readFileSync(
@@ -380,6 +385,41 @@ describe("Adaptation CAM P1", () => {
   });
 });
 describe("Projets et outils portables", () => {
+  it("synchronise directement F.Cu, B.Cu et les opérations auxiliaires", () => {
+    const p = project();
+    const bottomOnly = p.layers.map((layer) =>
+      layer.kind === "top" ? { ...layer, kind: "bottom" as const } : layer,
+    ).filter((layer) => layer.kind !== "bottom" || layer.id === "0");
+    const isolation = createOperation(bottomOnly[0], p.tools, "isolation");
+    const drill = createOperation(
+      bottomOnly.find((layer) => layer.kind === "drill")!,
+      p.tools,
+      "drill",
+      0.8,
+    );
+    const synchronized = synchronizeOperationSides(bottomOnly, [
+      isolation,
+      drill,
+    ]);
+    expect(synchronized.map((operation) => operation.side)).toEqual([
+      "bottom",
+      "bottom",
+    ]);
+    expect(copperTransformLabel("mirror-x")).toMatch(/gauche\/droite/);
+    expect(
+      transformPoint(
+        { x: 12, y: 6 },
+        {
+          mirrorX: false,
+          mirrorY: true,
+          axisX: 0,
+          axisY: 10,
+          offsetX: 0,
+          offsetY: 0,
+        },
+      ),
+    ).toEqual({ x: 12, y: 14 });
+  });
   it("aller-retour intégral sans trajectoires persistées", () => {
     const p = project();
     p.display.leftWidth = 350;
@@ -470,6 +510,9 @@ describe("Projets et outils portables", () => {
     const selected = p.tools.find((tool) => tool.id === p.operations[0].toolId)!;
     selected.tipDiameter += 0.01;
     expect(projectPhysicalFingerprint(p)).not.toBe(before);
+    const afterTool = projectPhysicalFingerprint(p);
+    p.manufacturing.bottomTransform = "mirror-y";
+    expect(projectPhysicalFingerprint(p)).not.toBe(afterTool);
   });
   it("conserve T02 comme fraise FishTail et jamais comme foret PCB", () => {
     const t02 = cncFraisesTools().find((tool) => tool.id === CNCFRAISES_T02_ID)!;

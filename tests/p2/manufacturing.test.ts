@@ -14,6 +14,7 @@ import {
   type OperationKind,
   type Project,
 } from "../../src/project/model";
+import { synchronizeOperationSides } from "../../src/project/transforms";
 import { makeZip } from "../../src/project/zip";
 
 const read = (name: string) =>
@@ -111,8 +112,70 @@ describe("P2 coupon KiCad et transformations", () => {
     expect(result.cam.board.bounds.maxX).toBeCloseTo(80 - raw.bounds.minX, 4);
     expect(result.cam.board.bounds.minY).toBeCloseTo(raw.bounds.minY, 4);
     expect(bottom.text).toBe(before);
-    expect(result.geometryReport.join(" ")).toMatch(/mirror-x/);
+    expect(result.geometryReport.join(" ")).toMatch(/gauche\/droite/);
     expect(result.cam.exportAllowed).toBe(true);
+  });
+
+  it("applique une seule symétrie verticale au cuivre asymétrique et au G-Code", () => {
+    const project = coupon(),
+      bottom = project.layers.find((layer) => layer.kind === "bottom")!,
+      raw = parseLayer(bottom),
+      operation = add(project, "isolation", "bottom");
+    project.manufacturing.bottomTransform = "mirror-y";
+    const result = calculateWorkshop(project, operation.id);
+    const axisY = 30;
+    const rawPoint = raw.copper[0].outer[0];
+    const expectedY = 2 * axisY - rawPoint.y;
+    const transformedYs = result.cam.board.copper.flatMap((polygon) =>
+      polygon.outer.map((point) => point.y),
+    );
+    expect(
+      transformedYs.some((y) => Math.abs(y - expectedY) < 0.0001),
+    ).toBe(true);
+    expect(result.cam.board.bounds.minX).toBeCloseTo(raw.bounds.minX, 4);
+    expect(result.cam.board.bounds.maxX).toBeCloseTo(raw.bounds.maxX, 4);
+    expect(result.geometryReport.join(" ")).toMatch(/haut\/bas/);
+    expect(result.cam.analysis.segments.length).toBeGreaterThan(0);
+  });
+
+  it("aligne cuivre B.Cu, perçages et contour avec la même transformation", () => {
+    const project = coupon();
+    project.layers = project.layers.filter((layer) => layer.kind !== "top");
+    const bottom = project.layers.find((layer) => layer.kind === "bottom")!;
+    const drillLayer = project.layers.find(
+      (layer) => layer.name === "coupon-PTH.drl",
+    )!;
+    const outline = project.layers.find((layer) => layer.kind === "outline")!;
+    const rawDrills = parseLayer(drillLayer).drills;
+    const isolation = createOperation(bottom, project.tools, "isolation");
+    const drilling = createOperation(drillLayer, project.tools, "drill", 0.8);
+    const cutout = createOperation(outline, project.tools, "cutout");
+    project.operations = synchronizeOperationSides(project.layers, [
+      isolation,
+      drilling,
+      cutout,
+    ]);
+    project.manufacturing.bottomTransform = "mirror-x";
+
+    expect(project.operations.map((operation) => operation.side)).toEqual([
+      "bottom",
+      "bottom",
+      "bottom",
+    ]);
+    const isolated = calculateWorkshop(project, isolation.id);
+    const drilled = calculateWorkshop(project, drilling.id);
+    const cut = calculateWorkshop(project, cutout.id);
+    const expectedDrillX = 80 - rawDrills[0].x;
+    expect(
+      drilled.cam.board.drills.some(
+        (hole) => Math.abs(hole.x - expectedDrillX) < 0.0001,
+      ),
+    ).toBe(true);
+    expect(isolated.cam.board.drills.some(
+      (hole) => Math.abs(hole.x - expectedDrillX) < 0.0001,
+    )).toBe(true);
+    expect(cut.cam.analysis.segments.length).toBeGreaterThan(0);
+    expect(drilled.geometryReport.join(" ")).toMatch(/gauche\/droite/);
   });
 });
 

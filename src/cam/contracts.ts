@@ -37,7 +37,7 @@ export interface CamRequest {
   tool: VBit
   sourceCoordinates?: boolean
   machining?: {feedXY:number;feedZ:number;spindle:number;safeZ:number}
-  transform?: { mirrorX: boolean; axisX: number; offsetX: number; offsetY: number }
+  transform?: { mirrorX: boolean; mirrorY: boolean; axisX: number; axisY: number; offsetX: number; offsetY: number }
 }
 export type CamResponse = { id: number; result: CamResult } | { id: number; error: string }
 export const DEFAULT_TOOL: VBit = { angle: 30, tipDiameter: 0.1, depth: 0.1, passes: 1 }

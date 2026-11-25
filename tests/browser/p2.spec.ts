@@ -81,7 +81,7 @@ test("P2 miroir B.Cu explicite et source conservée", async ({ page }) => {
   await page
     .getByLabel("Couche de l’opération")
     .selectOption({ label: "coupon-B_Cu.gbr" });
-  await expect(page.getByLabel("Face d’usinage")).toHaveValue("bottom");
+  await expect(page.getByLabel("Face d’usinage")).toHaveText("Dessous · B.Cu");
   await page.getByLabel("Transformation B.Cu").selectOption("mirror-x");
   await page
     .getByRole("button", { name: "Calculer les trajectoires", exact: true })

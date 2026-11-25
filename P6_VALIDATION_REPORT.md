@@ -18,12 +18,12 @@ Date logicielle : 25 novembre 2026. Branche : `codex/p6-real-pcb-manufacturing`.
 ## Validation logicielle
 
 - `npm run check` : réussi ; frontières du moteur et Web Serial intactes ;
-- `npm test` : 124/124 ;
+- `npm test` : 127/127 ;
 - `npm run build` : réussi ;
-- Playwright production : 31/31 ;
-- Playwright développement : 31/31.
+- Playwright production : 33/33 ;
+- Playwright développement : 33/33.
 
-Les tests P6 vérifient le relèvement Z et la neutralisation de broche, le refus des Z relatifs, la temporisation de stabilisation, les confirmations obligatoires, le streaming réel mocké, l’état final `Idle`, M3/M5 et le désarmement sur erreur. Les tests navigateur utilisent exclusivement un port Web Serial simulé. Codex n’a contacté aucune CNC.
+Les tests P6 vérifient le relèvement Z et la neutralisation de broche, le refus des Z relatifs, la temporisation de stabilisation, les confirmations obligatoires, le streaming réel mocké, l’état final `Idle`, M3/M5 et le désarmement sur erreur. La non-régression couvre aussi l’import direct F.Cu/B.Cu, les miroirs horizontal et vertical, l’alignement cuivre/perçages/contour et les trois vues géométriques. Les tests navigateur utilisent exclusivement un port Web Serial simulé. Codex n’a contacté aucune CNC.
 
 ## Invariants de sécurité
 

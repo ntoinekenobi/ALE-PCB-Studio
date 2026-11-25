@@ -1,5 +1,8 @@
 # Qualification logicielle ALP-0B
 
+> État P1 : ALP-0B validée et préservée au tag `alp-0b-validated`. Les dépendances et licences tierces sont inchangées. La livraison suivante est documentée dans [P1_VALIDATION_REPORT.md](P1_VALIDATION_REPORT.md).
+
+
 24 novembre 2026. Mission autorisée après validation de l’architecture générale ALP-0. Ce rapport clôt la qualification du prototype ; il ne valide ni une CNC ni l’ensemble des formats Gerber/Excellon.
 
 ## 1. Décision sur le moteur CAM

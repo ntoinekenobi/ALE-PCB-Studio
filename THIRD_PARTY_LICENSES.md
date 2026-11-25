@@ -1,5 +1,8 @@
 # Licences et redistribution — ALP-0B
 
+> État P1 : ALP-0B validée et préservée au tag `alp-0b-validated`. Les dépendances et licences tierces sont inchangées. La livraison suivante est documentée dans [P1_VALIDATION_REPORT.md](P1_VALIDATION_REPORT.md).
+
+
 Inventaire du 24 novembre 2026, basé sur les fichiers réellement incorporés et le lockfile. Les textes complets sont livrés dans [THIRD_PARTY_NOTICES.txt](public/licenses/THIRD_PARTY_NOTICES.txt), recopiés dans `dist/licenses/` lors du build et accessibles depuis le prototype. Ce document décrit la stratégie de conservation des notices ; les textes des licences restent la référence.
 
 ## Modules livrés avec le prototype

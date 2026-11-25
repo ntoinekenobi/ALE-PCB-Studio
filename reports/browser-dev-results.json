@@ -61,7 +61,6 @@
             "width": 1440,
             "height": 1100
           },
-          "channel": "chrome",
           "screenshot": "only-on-failure"
         },
         "dependencies": [],
@@ -100,6 +99,422 @@
   },
   "suites": [
     {
+      "title": "p1.spec.ts",
+      "file": "p1.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "P1 atelier français, quatre couches alignées et capture réelle",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 579,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T08:07:48.050Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "bbfbc161d2df55d4ff9d-0e01de4210205f42ae95",
+          "file": "p1.spec.ts",
+          "line": 15,
+          "column": 1
+        },
+        {
+          "title": "P1 import simultané par glisser-déposer, visibilité et suppression",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 374,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T08:07:48.712Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "bbfbc161d2df55d4ff9d-5629d8be4d0bf4844a0c",
+          "file": "p1.spec.ts",
+          "line": 43,
+          "column": 1
+        },
+        {
+          "title": "P1 importe un lot KiCad décimal avec Gerber Job et noms personnalisés",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 284,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T08:07:49.090Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "bbfbc161d2df55d4ff9d-909948c1d43a18971717",
+          "file": "p1.spec.ts",
+          "line": 92,
+          "column": 1
+        },
+        {
+          "title": "P1 paramètres invalidants, simulation et rapport avant export",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 887,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T08:07:49.376Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "bbfbc161d2df55d4ff9d-94fc5b6a61004e49110e",
+          "file": "p1.spec.ts",
+          "line": 166,
+          "column": 1
+        },
+        {
+          "title": "P1 sauvegarde IndexedDB et restauration complète après rechargement",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 671,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T08:07:50.267Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "bbfbc161d2df55d4ff9d-bb5c991e6dd77f88b50f",
+          "file": "p1.spec.ts",
+          "line": 211,
+          "column": 1
+        },
+        {
+          "title": "P1 bibliothèque créer modifier dupliquer supprimer et persister",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 782,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T08:07:50.941Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "bbfbc161d2df55d4ff9d-018ca570c71f2ec1addc",
+          "file": "p1.spec.ts",
+          "line": 258,
+          "column": 1
+        },
+        {
+          "title": "P1 projet portable, round-trip et rejet version future",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 521,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T08:07:51.726Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "bbfbc161d2df55d4ff9d-23d73d7423f1ca48ea4a",
+          "file": "p1.spec.ts",
+          "line": 333,
+          "column": 1
+        },
+        {
+          "title": "P1 ambiguïtés explicites, collision inaccessible et export verrouillé",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 369,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T08:07:52.251Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "bbfbc161d2df55d4ff9d-306b77706442de494c2e",
+          "file": "p1.spec.ts",
+          "line": 386,
+          "column": 1
+        },
+        {
+          "title": "P1 zoom ancré, déplacement, mesure métrique et panneaux redimensionnables",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 491,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T08:07:52.624Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "bbfbc161d2df55d4ff9d-3d688c00849d37a67fba",
+          "file": "p1.spec.ts",
+          "line": 417,
+          "column": 1
+        },
+        {
+          "title": "P1 source remplacée invalide le résultat, outils non qualifiés bloqués",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 368,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T08:07:53.119Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "bbfbc161d2df55d4ff9d-01d99472b9686522acc5",
+          "file": "p1.spec.ts",
+          "line": 466,
+          "column": 1
+        },
+        {
+          "title": "P1 calcul local sans origines distantes, interface étroite sans débordement",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 345,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T08:07:53.490Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "bbfbc161d2df55d4ff9d-1396aa0013640256cf98",
+          "file": "p1.spec.ts",
+          "line": 503,
+          "column": 1
+        },
+        {
+          "title": "P1 erreur IndexedDB signalée, transaction annulée et reprise de sauvegarde",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 521,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T08:07:53.838Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "bbfbc161d2df55d4ff9d-831f90e7ff88c902061f",
+          "file": "p1.spec.ts",
+          "line": 522,
+          "column": 1
+        }
+      ]
+    },
+    {
       "title": "prototype.spec.ts",
       "file": "prototype.spec.ts",
       "column": 0,
@@ -121,12 +536,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 879,
+                  "duration": 782,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-24T19:57:50.485Z",
+                  "startTime": "2026-11-25T08:07:54.366Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -155,12 +570,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 774,
+                  "duration": 537,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-24T19:57:51.571Z",
+                  "startTime": "2026-11-25T08:07:55.151Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -189,12 +604,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 333,
+                  "duration": 265,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-24T19:57:52.353Z",
+                  "startTime": "2026-11-25T08:07:55.690Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -223,12 +638,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 344,
+                  "duration": 316,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-24T19:57:52.691Z",
+                  "startTime": "2026-11-25T08:07:55.958Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -257,12 +672,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 313,
+                  "duration": 234,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-24T19:57:53.040Z",
+                  "startTime": "2026-11-25T08:07:56.277Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -291,12 +706,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 397,
+                  "duration": 339,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-24T19:57:53.359Z",
+                  "startTime": "2026-11-25T08:07:56.514Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -314,9 +729,9 @@
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-11-24T19:57:49.944Z",
-    "duration": 3860.928,
-    "expected": 6,
+    "startTime": "2026-11-25T08:07:47.487Z",
+    "duration": 9401.955,
+    "expected": 18,
     "skipped": 0,
     "unexpected": 0,
     "flaky": 0

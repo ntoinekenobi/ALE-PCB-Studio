@@ -7,7 +7,7 @@ test('les cinq circuits, worker Vite réel et absence de requêtes externes',asy
   page.on('pageerror',e=>errors.push(e.message))
   page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:4173/'))external.push(r.url())})
   let workers=0;page.on('worker',()=>workers++)
-  await page.goto('/')
+  await page.goto('/?mode=qualification')
   await expect(page.getByRole('status',{name:'État du calcul'})).toHaveText('Calcul vérifié')
   for(const name of ['Pistes fines','Plan de masse','Trous PTH / NPTH','Géométries complexes']){
     await page.getByRole('button',{name:new RegExp(name)}).click()
@@ -22,7 +22,7 @@ test('les cinq circuits, worker Vite réel et absence de requêtes externes',asy
 })
 
 test('paramètres invalidant le résultat, simulation du G-Code et export marqué',async({page})=>{
-  await page.goto('/');await expect(page.getByRole('status',{name:'État du calcul'})).toHaveText('Calcul vérifié')
+  await page.goto('/?mode=qualification');await expect(page.getByRole('status',{name:'État du calcul'})).toHaveText('Calcul vérifié')
   const exportButton=page.getByRole('button',{name:'Exporter le G-Code de test'})
   await page.getByLabel('Angle total',{exact:true}).fill('60')
   await expect(exportButton).toBeDisabled()
@@ -44,7 +44,7 @@ test('paramètres invalidant le résultat, simulation du G-Code et export marqu�
 })
 
 test('import réel de fichiers locaux et blocage des espaces inaccessibles',async({page})=>{
-  await page.goto('/');await expect(page.getByRole('status',{name:'État du calcul'})).toHaveText('Calcul vérifié')
+  await page.goto('/?mode=qualification');await expect(page.getByRole('status',{name:'État du calcul'})).toHaveText('Calcul vérifié')
   await page.getByLabel('Charger Gerber et Excellon').setInputFiles(['plated-nonplated.gbr','mixed-PTH.drl','mixed-NPTH.drl'].map(n=>path.resolve('public/fixtures',n)))
   await expect(page.getByRole('status',{name:'État du calcul'})).toHaveText('Calcul vérifié')
   await expect(page.locator('.metrics')).toContainText('2 / 4')
@@ -54,7 +54,7 @@ test('import réel de fichiers locaux et blocage des espaces inaccessibles',asyn
 })
 
 test('calcul avec origines distantes bloquées et sans accès matériel',async({page,context})=>{
-  await page.goto('/');await expect(page.getByRole('status',{name:'État du calcul'})).toHaveText('Calcul vérifié')
+  await page.goto('/?mode=qualification');await expect(page.getByRole('status',{name:'État du calcul'})).toHaveText('Calcul vérifié')
   // All workers/assets are served locally. Block remote origins while leaving localhost available.
   await context.route('**/*',route=>route.request().url().startsWith('http://127.0.0.1:4173/')?route.continue():route.abort())
   await page.getByLabel('Diamètre de l’extrémité',{exact:true}).fill('0.12')
@@ -65,14 +65,14 @@ test('calcul avec origines distantes bloquées et sans accès matériel',async({
 })
 
 test('vue étroite sans débordement horizontal',async({page})=>{
-  await page.setViewportSize({width:390,height:844});await page.goto('/')
+  await page.setViewportSize({width:390,height:844});await page.goto('/?mode=qualification')
   await expect(page.getByRole('status',{name:'État du calcul'})).toHaveText('Calcul vérifié')
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await page.screenshot({path:'reports/prototype-mobile.png',fullPage:true})
 })
 
 test('annulation du worker chargé puis nouveau calcul sans résultat périmé',async({page})=>{
-  await page.goto('/')
+  await page.goto('/?mode=qualification')
   await expect(page.getByRole('status',{name:'État du calcul'})).toHaveText('Calcul vérifié')
   const started=page.waitForEvent('worker')
   await page.getByLabel('Charger Gerber et Excellon').setInputFiles(path.resolve('public/fixtures/benchmark-300-pads.gbr'))

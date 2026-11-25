@@ -82,7 +82,7 @@ describe('Imports et chaîne CAM hors Electron',()=>{
     expect(()=>parseCopper({name:'huge',text:'A'.repeat(LIMITS.fileBytes+1)})).toThrow(/1 Mo/)
     const d=file('mixed-PTH.drl')
     expect(()=>parseDrill({...d,text:d.text.replace('METRIC,TZ','')})).toThrow(/unités/)
-    expect(()=>parseDrill({...d,text:d.text.replace(';FILE_FORMAT=3:3','')})).toThrow(/format/)
+    expect(()=>parseDrill({...d,text:d.text.replace(';FILE_FORMAT=3:3','').replaceAll('X5.000Y5.000','X5000Y5000').replaceAll('X15.000Y5.000','X15000Y5000')})).toThrow(/format/)
   })
 })
 

@@ -1,6 +1,6 @@
 # Audit open source
 
-> Mise à jour ALP-0B, 24/11/2026 : l’architecture générale a été validée et un prototype de qualification existe désormais. Ce document conserve la spécification/l’étude initiale ; les constats exécutés, versions épinglées et restrictions actuelles sont dans [QUALIFICATION_REPORT.md](QUALIFICATION_REPORT.md). Le pilotage matériel et la phase suivante restent non démarrés.
+> Mise à jour P1, 24/11/2026 : ALP-0B a été validée et P1 autorisée puis livrée. Ce document conserve la spécification/l’étude initiale ; les fonctions exécutées, tests, captures et limites actuelles sont dans [P1_VALIDATION_REPORT.md](P1_VALIDATION_REPORT.md). Aucun pilotage matériel n’a commencé.
 
 
 Consultation : **24 novembre 2026**, phase 0. Les dates GitHub ci-dessous sont en UTC. L’audit repose sur les dépôts, manifestes, licences, sources ciblées et publications des auteurs. Aucun de ces logiciels n’a été exécuté, compilé ou testé sur une CNC pendant cette phase.

@@ -41,8 +41,12 @@ export function parseCopper(file: SourceFile): ParsedLayer {
 export function parseDrill(file: SourceFile): ParsedLayer {
   sourceGuard(file)
   if (!/^\s*(METRIC|INCH)/im.test(file.text)) throw new Error('Excellon : unités explicites requises')
-  // An explicit format is required even for decimal input, avoiding fallback ambiguities.
-  if (!/FILE_FORMAT\s*=\s*\d:\d|FORMAT=\{\d:\d|(?:METRIC|INCH),[LT]Z,0+\.0+/i.test(file.text)) throw new Error('Excellon : format de coordonnées explicite requis')
+  const hasIntegerFormat = /FILE_FORMAT\s*=\s*\d:\d|FORMAT=\{\d:\d|(?:METRIC|INCH),[LT]Z,0+\.0+/i.test(file.text)
+  const coordinates = [...file.text.matchAll(/[XY]([+-]?(?:\d+(?:\.\d*)?|\.\d+))/gi)].map((match) => match[1])
+  // KiCad's recommended/default decimal output is self-describing: every X/Y word is literal.
+  // Integer coordinates remain rejected unless their suppressed-zero format is explicit.
+  const allCoordinatesAreDecimal = coordinates.length > 0 && coordinates.every((value) => value.includes('.'))
+  if (!hasIntegerFormat && !allCoordinatesAreDecimal) throw new Error('Excellon : format de coordonnées explicite requis (ou coordonnées décimales)')
   const parsed=parseExcellon(file.text,{fileName:file.name})
   parsedGuard(parsed,file.name)
   if (parsed.drills?.slots.length) throw new Error('Rainures Excellon non qualifiées pour ALP-0B')
@@ -71,7 +75,11 @@ export function calculate(request: Omit<CamRequest,'id'>): CamResult {
   const parsed=parseCopper(request.gerber)
   const drills=request.drills.flatMap(f=>parseDrill(f).drills!.holes)
   const tool=makeVBit(request.tool),diameter=effectiveCutWidth(tool,request.tool.depth)
-  const bb=polygonSetBBox(parsed.geometry),dx=5-bb.minX,dy=5-bb.minY
+  const settings=request.machining
+  if(settings && (!Object.values(settings).every(Number.isFinite)||settings.feedXY<1||settings.feedXY>1000||settings.feedZ<1||settings.feedZ>100||settings.spindle<1||settings.spindle>12000||settings.safeZ<0.5||settings.safeZ>10)) throw new Error('Paramètres d’usinage hors domaine logiciel')
+  if(settings) tool.feeds={...tool.feeds,feedXY:settings.feedXY,feedZ:settings.feedZ,spindleRpm:settings.spindle}
+  const machine=settings?{...TEST_MACHINE,safeZ:settings.safeZ,travelZ:settings.safeZ,toolChangeZ:settings.safeZ}:TEST_MACHINE
+  const bb=polygonSetBBox(parsed.geometry),dx=request.sourceCoordinates?0:5-bb.minX,dy=request.sourceCoordinates?0:5-bb.minY
   const copper=transformPolygonSet([1,0,0,1,dx,dy],parsed.geometry)
   const board:Board={ name:request.gerber.name,copper,drills:drills.map(h=>({...h,x:h.x+dx,y:h.y+dy})),
     bounds:polygonSetBBox(copper),pads:parsed.objects.filter(o=>o.kind==='flash').length,
@@ -84,16 +92,24 @@ export function calculate(request: Omit<CamRequest,'id'>): CamResult {
     cutDepth:request.tool.depth,safeZ:null,params:{isolation:{passes:request.tool.passes,overlap:0.5,direction:'climb',extraClearance:COPPER_MARGIN,smart:false,ignoreGapsBelow:0},
       clear:{overlap:0.5,direction:'climb',minIslandArea:0,clearMargin:0},cutout:{tabs:0,tabWidth:2,tabHeight:0.5,outside:true},
       drill:{peck:0,retract:1,minDiameter:0,maxDiameter:10,includeSlots:false},holeMill:{minDiameter:0,maxDiameter:10,helical:false}}}
-  const ctx=makeContext({step,tool,layers:[layer],material,machine:TEST_MACHINE,boardBBox:bb})
+  const ctx=makeContext({step,tool,layers:[layer],material,machine,boardBBox:bb})
   const segments=generateIsolation(ctx)
+  // Keep the qualified internal stock placement; invert that shared placement before posting.
+  // Source layers are never transformed in P1. Legacy ALP-0B output remains byte-identical.
+  if(request.sourceCoordinates) for(const segment of segments) for(const move of segment.moves) {
+    move.x+=bb.minX-5;move.y+=bb.minY-5
+    if(move.cx!==undefined)move.cx+=bb.minX-5
+    if(move.cy!==undefined)move.cy+=bb.minY-5
+  }
   if (!segments.length) throw new Error('Le moteur ne produit aucun parcours')
   if(segments.reduce((n,s)=>n+s.moves.length,0)>100_000) throw new Error('Programme trop volumineux pour ALP-0B')
   const tp:Toolpath={stepId:step.id,stepName:step.name,stepKind:'isolate',side:'top',toolId:tool.id,segments,
     stats:{cutLength:0,rapidLength:0,plungeCount:0,estimatedSeconds:0},warnings:ctx.warnings,problems:ctx.problems}
-  const emitted=postProcess([tp],{machine:TEST_MACHINE,tools:[tool],grouping:'per-tool',projectName:'ALE ALP-0B',doubleSided:false,date:'QUALIFICATION - no hardware validation'})[0].text
+  const emitted=postProcess([tp],{machine,tools:[tool],grouping:'per-tool',projectName:'ALE ALP-0B',doubleSided:false,date:'QUALIFICATION - no hardware validation'})[0].text
   const gcode=`(${DISCLAIMER})\n(Parametres numeriques de test - NE PAS UTILISER SUR CNC)\n${emitted}`
   const analysis=analyzeGcode(gcode)
-  if(analysis.segments.some(s=>[s.from,s.to].some(p=>p.x<0||p.y<0||p.x>material.width||p.y>material.height))) throw new Error('Parcours hors brut numérique')
+  const minX=request.sourceCoordinates?bb.minX-5:0,minY=request.sourceCoordinates?bb.minY-5:0
+  if(analysis.segments.some(s=>[s.from,s.to].some(p=>p.x<minX||p.y<minY||p.x>minX+material.width||p.y>minY+material.height))) throw new Error('Parcours hors brut numérique')
   const clearance=checkClearance(analysis.segments,copper,diameter/2)
   return {board,tool:request.tool,diameter,gcode,analysis,clearance,warnings:ctx.warnings,
     problems:ctx.problems.map(p=>({...p,x:p.x+dx,y:p.y+dy})),

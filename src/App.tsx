@@ -1,107 +1,1416 @@
-import { useEffect, useRef, useState } from 'react'
-import manifest from './data/fixture-manifest.json'
-import { DEFAULT_TOOL, type Board, type CamRequest, type CamResponse, type CamResult, type SourceFile, type VBit } from './cam/contracts'
-import { BoardView, playbackPoint } from './ui/BoardView'
-import './styles.css'
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  createOperation,
+  DEFAULT_PARAMS,
+  newProject,
+  operationFingerprint,
+  seedTools,
+  uid,
+  type DisplayPrefs,
+  type ImportIssue,
+  type ImportResult,
+  type Layer,
+  type LayerGeometry,
+  type LayerKind,
+  type Machining,
+  type Project,
+  type ToolProfile,
+  type WorkshopResult,
+} from "./project/model";
+import { detectKind, detectKinds } from "./project/detection";
+import {
+  decodeProject,
+  encodeProject,
+  validateProject,
+} from "./project/validation";
+import * as storage from "./project/storage";
+import { simulationPosition } from "./project/simulation";
+import { WorkerClient } from "./workshop/worker-client";
+import { BoardStage } from "./workshop/BoardStage";
+import { Modal } from "./workshop/Modal";
+import { ToolLibrary } from "./workshop/ToolLibrary";
+import { kindLabel, t } from "./i18n/fr";
+import "./workshop.css";
 
-type Inputs={gerber:SourceFile;drills:SourceFile[]}
-export default function App(){
-  const [selected,setSelected]=useState('through-hole'),[inputs,setInputs]=useState<Inputs|null>(null)
-  const [tool,setTool]=useState<VBit>(DEFAULT_TOOL),[board,setBoard]=useState<Board|null>(null)
-  const [result,setResult]=useState<CamResult|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('')
-  const [showPaths,setShowPaths]=useState(true),[showRapids,setShowRapids]=useState(false)
-  const [progress,setProgress]=useState(0),[playing,setPlaying]=useState(false)
-  const worker=useRef<Worker|null>(null),epoch=useRef(0),loadEpoch=useRef(0),timeout=useRef<ReturnType<typeof setTimeout>|null>(null)
-  const latestTool=useRef(tool);latestTool.current=tool
-  function stopWork(){worker.current?.terminate();worker.current=null;if(timeout.current)clearTimeout(timeout.current);epoch.current++;setBusy(false)}
-  function invalidate(){stopWork();setResult(null);setPlaying(false);setProgress(0);setError('')}
-  function run(source:Inputs,settings:VBit){
-    invalidate();setBusy(true)
-    const id=epoch.current,w=new Worker(new URL('./workers/cam.worker.ts',import.meta.url),{type:'module'})
-    worker.current=w
-    const fail=(message:string)=>{if(id!==epoch.current)return;stopWork();setError(message)}
-    w.onmessage=(event:MessageEvent<CamResponse>)=>{
-      if(event.data.id!==epoch.current)return
-      const reply=event.data;stopWork()
-      if('error' in reply){setError(reply.error);return}
-      setBoard(reply.result.board);setResult(reply.result)
+type Message = {
+  id: number;
+  level: "info" | "warning" | "error";
+  text: string;
+};
+type Dialog = "open" | "tools" | "settings" | "export" | null;
+const textError = (e: unknown) => (e instanceof Error ? e.message : String(e));
+function download(name: string, text: string, type = "application/json") {
+  const url = URL.createObjectURL(new Blob([text], { type })),
+    a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+const fileStem = (name: string) =>
+  name.replace(/[^\p{L}\p{N}_-]/gu, "-").slice(0, 80) || "projet";
+
+export default function App() {
+  const [project, setProject] = useState<Project>(() => newProject()),
+    [geometry, setGeometry] = useState<LayerGeometry[]>([]);
+  const current = useRef(project),
+    library = useRef(seedTools()),
+    revision = useRef(0),
+    job = useRef(0),
+    worker = useRef(new WorkerClient());
+  const [hasSaved, setHasSaved] = useState(false),
+    [dirty, setDirty] = useState(false),
+    [busy, setBusy] = useState<"import" | "calculate" | null>(null),
+    [saving, setSaving] = useState(false);
+  const [calculated, setCalculated] = useState<{
+      fingerprint: string;
+      value: WorkshopResult;
+    } | null>(null),
+    [issues, setIssues] = useState<ImportIssue[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]),
+    [dialog, setDialog] = useState<Dialog>(null),
+    [savedProjects, setSavedProjects] = useState<
+      { id: string; name: string; updatedAt: string }[]
+    >([]);
+  const [progress, setProgress] = useState(0),
+    [playing, setPlaying] = useState(false),
+    [drop, setDrop] = useState(false);
+  const filesInput = useRef<HTMLInputElement>(null),
+    projectInput = useRef<HTMLInputElement>(null),
+    dragDepth = useRef(0);
+  const op = project.operations.find((o) => o.id === project.selectedOperation),
+    tool = project.tools.find((v) => v.id === op?.toolId);
+  const fingerprint = op ? operationFingerprint(project, op) : "";
+  const result =
+    calculated?.fingerprint === fingerprint ? calculated.value : null;
+  const notify = (text: string, level: Message["level"] = "info") =>
+    setMessages((v) => [
+      ...v.slice(-49),
+      { id: Date.now() + Math.random(), level, text },
+    ]);
+  function stop() {
+    job.current++;
+    worker.current.cancel();
+    setBusy(null);
+    setPlaying(false);
+  }
+  function invalidate() {
+    stop();
+    setCalculated(null);
+    setProgress(0);
+  }
+  function replace(next: Project, changed = true) {
+    current.current = next;
+    setProject(next);
+    revision.current++;
+    if (changed) setDirty(true);
+  }
+  function edit(update: (p: Project) => Project, affectsCAM = true) {
+    if (affectsCAM) invalidate();
+    replace(update(current.current));
+  }
+  function display(key: keyof DisplayPrefs, value: number | boolean) {
+    edit((p) => ({ ...p, display: { ...p.display, [key]: value } }), false);
+  }
+  useEffect(() => {
+    let active = true;
+    void storage
+      .loadTools()
+      .then((tools) => {
+        if (!active) return;
+        library.current = tools ?? seedTools();
+        if (revision.current === 0) {
+          const next = {
+            ...current.current,
+            tools: structuredClone(library.current),
+          };
+          current.current = next;
+          setProject(next);
+        }
+      })
+      .catch((e) => {
+        if (active)
+          notify(`Stockage local indisponible : ${textError(e)}`, "error");
+      });
+    return () => {
+      active = false;
+      worker.current.cancel();
+    };
+  }, []);
+  useEffect(() => {
+    const handler = (e: BeforeUnloadEvent) => {
+      if (dirty) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [dirty]);
+  useEffect(() => {
+    if (!playing || !result) return;
+    let frame = 0,
+      previous = performance.now();
+    const tick = (now: number) => {
+      const delta = Math.min(now - previous, 200) / 1000;
+      previous = now;
+      setProgress((p) =>
+        Math.min(
+          1,
+          p +
+            (delta * project.display.speed) /
+              Math.max(1, result.estimatedSeconds),
+        ),
+      );
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [playing, result, project.display.speed]);
+  useEffect(() => {
+    if (progress >= 1) setPlaying(false);
+  }, [progress]);
+  async function parse(
+    next: Project,
+    autoCalculate = false,
+    restored = false,
+    addOperations = true,
+  ) {
+    invalidate();
+    const ticket = job.current;
+    replace(next, !restored);
+    setHasSaved(restored);
+    setGeometry([]);
+    setIssues([]);
+    setBusy("import");
+    try {
+      const parsed = await worker.current.run<ImportResult>({
+        type: "import",
+        layers: next.layers,
+      });
+      if (ticket !== job.current) return;
+      const ops = [...next.operations];
+      for (const layer of parsed.layers)
+        if (
+          addOperations &&
+          layer.kind === "top" &&
+          !ops.some((o) => o.layerId === layer.id) &&
+          next.tools.length
+        )
+          ops.push(createOperation(layer, next.tools));
+      const ready = {
+        ...current.current,
+        operations: ops,
+        selectedOperation: ops.some((o) => o.id === next.selectedOperation)
+          ? next.selectedOperation
+          : (ops[0]?.id ?? ""),
+      };
+      replace(ready, !restored);
+      if (restored) setDirty(false);
+      setGeometry(parsed.geometry);
+      setIssues(parsed.issues);
+      setBusy(null);
+      notify(
+        `${parsed.geometry.length} fichier(s) lu(s), coordonnées source conservées.`,
+        parsed.issues.length ? "warning" : "info",
+      );
+      parsed.issues.forEach((i) => notify(`${i.file} : ${i.message}`, "error"));
+      if (autoCalculate && !parsed.issues.length && ready.selectedOperation)
+        void calculate(ready);
+    } catch (e) {
+      if (ticket === job.current) {
+        setBusy(null);
+        setIssues([{ file: "Projet", message: textError(e) }]);
+        notify(textError(e), "error");
+      }
     }
-    w.onerror=()=>fail('Le worker CAM a échoué. Aucun résultat ne peut être exporté.')
-    timeout.current=setTimeout(()=>fail('Calcul interrompu après 30 s : fichier hors budget du prototype.'),30000)
-    w.postMessage({id,...source,tool:settings} satisfies CamRequest)
   }
-  async function loadSample(id:string){
-    const ticket=++loadEpoch.current
-    setSelected(id);invalidate();setBoard(null);setInputs(null);setBusy(true)
-    try{
-      const fixture=manifest.find(f=>f.id===id)!
-      const read=async(name:string)=>{const r=await fetch(`${import.meta.env.BASE_URL}fixtures/${name}`);if(!r.ok)throw new Error(`Fichier local indisponible : ${name}`);return {name,text:await r.text()}}
-      const files=await Promise.all([read(`${id}.gbr`),...fixture.drills.map(read)])
-      if(ticket!==loadEpoch.current)return
-      const source={gerber:files[0],drills:files.slice(1)};setInputs(source);run(source,latestTool.current)
-    }catch(e){if(ticket===loadEpoch.current){setBusy(false);setError(String(e))}}
+  async function importFiles(files: FileList | File[] | null) {
+    if (!files?.length) return;
+    if (files.length === 1 && /\.json$/i.test(files[0].name)) {
+      void restoreFile(files[0]);
+      return;
+    }
+    invalidate();
+    const ticket = job.current;
+    setBusy("import");
+    try {
+      const list = [...files];
+      if (list.length > 24 || list.some((f) => f.size > 1_000_000))
+        throw new Error("Maximum 24 fichiers, chacun limité à 1 Mo.");
+      if (new Set(list.map((f) => f.name)).size !== list.length)
+        throw new Error("Noms de fichiers dupliqués dans la sélection");
+      const incoming = await Promise.all(
+        list.map(async (f) => ({ name: f.name, text: await f.text() })),
+      );
+      if (ticket !== job.current) return;
+      const next = [...current.current.layers];
+      const incomingNames = new Set(incoming.map((file) => file.name));
+      for (const f of incoming) {
+        const old = next.find((l) => l.name === f.name);
+        const layer: Layer = {
+          ...f,
+          id: old?.id ?? uid(),
+          kind: detectKind(f),
+          visible: old?.visible ?? true,
+        };
+        if (old) next.splice(next.indexOf(old), 1, layer);
+        else next.push(layer);
+      }
+      if (next.length > 24) throw new Error("Maximum 24 couches par projet");
+      const detected = detectKinds(next);
+      for (let index = 0; index < next.length; index++) {
+        const layer = next[index];
+        if (incomingNames.has(layer.name) || layer.kind === "unknown")
+          next[index] = {
+            ...layer,
+            kind: detected.get(layer.name) ?? layer.kind,
+          };
+      }
+      await parse({ ...current.current, layers: next });
+    } catch (e) {
+      if (ticket === job.current) {
+        setBusy(null);
+        notify(textError(e), "error");
+      }
+    }
   }
-  async function upload(files:FileList|null){
-    if(!files?.length)return
-    const ticket=++loadEpoch.current;invalidate();setBoard(null);setBusy(true)
-    try{
-      if(files.length>8||[...files].some(f=>f.size>1_000_000))throw new Error('Maximum 8 fichiers de 1 Mo chacun.')
-      const sources=await Promise.all([...files].map(async f=>({name:f.name,text:await f.text()})))
-      if(ticket!==loadEpoch.current)return
-      const gerbers=sources.filter(f=>!(/\.(drl|xln|exc)$/i.test(f.name)||/^\s*M48/m.test(f.text)))
-      const drills=sources.filter(f=>!gerbers.includes(f))
-      if(gerbers.length!==1)throw new Error('Sélectionnez un seul Gerber cuivre, accompagné éventuellement de ses fichiers Excellon.')
-      const source={gerber:gerbers[0],drills};setInputs(source);setSelected('');run(source,latestTool.current)
-    }catch(e){if(ticket===loadEpoch.current){setBusy(false);setInputs(null);setError(e instanceof Error?e.message:String(e))}}
+  async function loadDemo() {
+    if (dirty && !window.confirm(t("confirmDiscard"))) return;
+    invalidate();
+    const ticket = job.current;
+    setBusy("import");
+    try {
+      const names = [
+        "demo-F_Cu.gbr",
+        "demo-B_Cu.gbr",
+        "demo-Edge_Cuts.gbr",
+        "demo-PTH.drl",
+      ];
+      const layers = await Promise.all(
+        names.map(async (name) => {
+          const response = await fetch(
+            `${import.meta.env.BASE_URL}fixtures/p1/${name}`,
+          );
+          if (!response.ok)
+            throw new Error("Circuit de démonstration indisponible");
+          const f = { name, text: await response.text() };
+          return { ...f, id: uid(), kind: detectKind(f), visible: true };
+        }),
+      );
+      if (ticket === job.current)
+        await parse(
+          {
+            ...newProject(current.current.tools),
+            name: "Carte de démonstration",
+            layers,
+          },
+          true,
+        );
+    } catch (e) {
+      if (ticket === job.current) {
+        setBusy(null);
+        notify(textError(e), "error");
+      }
+    }
   }
-  useEffect(()=>{void loadSample('through-hole');return()=>{loadEpoch.current++;worker.current?.terminate();if(timeout.current)clearTimeout(timeout.current)}},[])
-  useEffect(()=>{
-    if(!playing||!result)return
-    let frame=0,last=performance.now()
-    const tick=(now:number)=>{const delta=Math.min(now-last,100)/12000;last=now;setProgress(p=>Math.min(1,p+delta));frame=requestAnimationFrame(tick)}
-    frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame)
-  },[playing,result])
-  useEffect(()=>{if(progress>=1)setPlaying(false)},[progress])
-  function changeTool(key:keyof VBit,value:number){loadEpoch.current++;invalidate();setTool(t=>({...t,[key]:value}))}
-  function cancel(){loadEpoch.current++;invalidate();setError('Calcul annulé. Aucun parcours exportable.')}
-  function download(){
-    if(!result?.exportAllowed)return
-    const url=URL.createObjectURL(new Blob([result.gcode],{type:'text/plain;charset=utf-8'})),a=document.createElement('a')
-    a.href=url;a.download=`${result.board.name.replace(/\.[^.]*$/,'')}-SIMULATION-NON-VALIDE.nc`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+  async function calculate(p = current.current) {
+    const selected = p.operations.find((o) => o.id === p.selectedOperation);
+    if (!selected) return;
+    invalidate();
+    const ticket = job.current,
+      key = operationFingerprint(p, selected);
+    setBusy("calculate");
+    try {
+      const value = await worker.current.run<WorkshopResult>({
+        type: "calculate",
+        project: p,
+        operationId: selected.id,
+      });
+      if (ticket !== job.current) return;
+      setCalculated({ fingerprint: key, value });
+      setBusy(null);
+      notify(
+        value.cam.exportAllowed
+          ? "Parcours calculé : contrôles logiciels réussis."
+          : "Parcours calculé avec erreurs : export bloqué.",
+        value.cam.exportAllowed ? "info" : "error",
+      );
+    } catch (e) {
+      if (ticket === job.current) {
+        setBusy(null);
+        notify(textError(e), "error");
+      }
+    }
   }
-  const diameter=tool.tipDiameter+2*tool.depth*Math.tan(tool.angle*Math.PI/360)
-  const point=result?playbackPoint(result,progress):undefined
-  const status=busy?'Calcul en cours':error?'Calcul bloqué':result?.exportAllowed?'Calcul vérifié':result?'Export bloqué':'À recalculer'
-  return <main>
-    <header className="topbar"><div className="brand"><span className="brand-mark">ALE</span><div><h1>PCB Studio</h1><span>Laboratoire CAM</span></div></div><div className="top-right"><span className="phase-tag">ALP-0B</span><span className="simulation-tag">Simulation uniquement</span></div></header>
-    <div className="safety-banner"><strong>Aucun accès CNC</strong><span>Qualification logicielle · G-Code non validé pour une utilisation matérielle</span></div>
-    <div className="workspace">
-      <aside className="panel sources"><div className="panel-title"><span>01</span><h2>Circuit de test</h2></div>
-        <p className="hint">Un Gerber cuivre et, en option, ses perçages Excellon.</p>
-        <label className="upload-button">Charger mes fichiers<input aria-label="Charger Gerber et Excellon" type="file" multiple accept=".gbr,.ger,.gerber,.gtl,.gbl,.drl,.xln,.exc" onChange={e=>{void upload(e.target.files);e.target.value=''}}/></label>
-        <div className="divider-label">Corpus de qualification</div>
-        <div className="sample-list">{manifest.map((f,i)=><button key={f.id} className={`sample ${selected===f.id?'selected':''}`} onClick={()=>void loadSample(f.id)} aria-pressed={selected===f.id}><span className="sample-index">{String(i+1).padStart(2,'0')}</span><span><strong>{f.name}</strong><small>{f.description}</small></span></button>)}</div>
-        <div className="source-files"><h3>Sources chargées</h3>{inputs?<><div className="file-row"><span className="file-kind">Cu</span><span>{inputs.gerber.name}</span></div>{inputs.drills.map(f=><div className="file-row" key={f.name}><span className="file-kind drill">Dr</span><span>{f.name}</span></div>)}</>:<p className="hint">Aucun fichier</p>}</div>
-        <p className="source-note">Tous les fichiers restent sur ce poste. Les circuits fournis sont synthétiques.</p>
-      </aside>
-      <section className="viewport-panel"><div className="viewport-toolbar"><div><span className="eyebrow">VUE DE DESSUS</span><h2>{inputs?.gerber.name??'Circuit PCB'}</h2></div><span className={`state-tag ${error||result&&!result.exportAllowed?'warning':''}`} role="status" aria-label="État du calcul">{status}</span></div>
-        <BoardView board={board} result={result} progress={progress} showPaths={showPaths} showRapids={showRapids}/>
-        <div className="view-controls"><div className="legend"><span><i className="copper"/>Cuivre conservé</span><span><i className="path"/>Isolation</span></div><label><input type="checkbox" checked={showPaths} onChange={e=>setShowPaths(e.target.checked)}/>Parcours</label><label><input type="checkbox" checked={showRapids} onChange={e=>setShowRapids(e.target.checked)}/>Rapides</label></div>
-        <div className="simulation"><div className="simulation-heading"><h3>Lecture du parcours</h3><span>G-Code final · animation géométrique</span></div><div className="playback"><button className="play-button" disabled={!result||busy} onClick={()=>{if(progress>=1)setProgress(0);setPlaying(!playing)}}>{playing?'Pause':'Simuler'}</button><button className="reset-button" disabled={!result} onClick={()=>{setPlaying(false);setProgress(0)}} aria-label="Revenir au début">↺</button><input aria-label="Progression de la simulation" type="range" min="0" max="1000" value={progress*1000} disabled={!result} onChange={e=>{setPlaying(false);setProgress(Number(e.target.value)/1000)}}/><output>{Math.round(progress*100)} %</output></div><div className="coordinates"><span>X <b>{point?.x.toFixed(3)??'—'}</b></span><span>Y <b>{point?.y.toFixed(3)??'—'}</b></span><span>Z <b>{point?.z.toFixed(4)??'—'}</b></span><small>mm · durée normalisée, sans modèle machine</small></div></div>
+  function updateParams(key: keyof Machining, value: number) {
+    edit((p) => ({
+      ...p,
+      operations: p.operations.map((o) =>
+        o.id === p.selectedOperation
+          ? { ...o, params: { ...o.params, [key]: value } }
+          : o,
+      ),
+    }));
+  }
+  function updateTool(key: "angle" | "tipDiameter", value: number) {
+    if (!tool) return;
+    edit((p) => ({
+      ...p,
+      tools: p.tools.map((v) =>
+        v.id === tool.id ? { ...v, [key]: value } : v,
+      ),
+    }));
+  }
+  async function save() {
+    setSaving(true);
+    const before = revision.current,
+      snapshot = { ...current.current, updatedAt: new Date().toISOString() };
+    try {
+      validateProject(snapshot);
+      await storage.saveProject(snapshot);
+      library.current = structuredClone(snapshot.tools);
+      if (before === revision.current) {
+        replace(snapshot, false);
+        setDirty(false);
+        setHasSaved(true);
+      }
+      notify(t("saveOk"));
+    } catch (e) {
+      notify(`Sauvegarde refusée : ${textError(e)}`, "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+  async function openList() {
+    setDialog("open");
+    try {
+      setSavedProjects(await storage.listProjects());
+    } catch (e) {
+      notify(textError(e), "error");
+    }
+  }
+  const mayDiscard = () => !dirty || window.confirm(t("confirmDiscard"));
+  async function openSaved(id: string) {
+    if (!mayDiscard()) return;
+    try {
+      const p = await storage.loadProject(id);
+      setDialog(null);
+      await parse(p, false, true, false);
+    } catch (e) {
+      notify(textError(e), "error");
+    }
+  }
+  async function restoreFile(file: File) {
+    if (!mayDiscard()) return;
+    try {
+      if (file.size > 24_000_000) throw new Error("Projet supérieur à 24 Mo");
+      const p = decodeProject(await file.text());
+      setDialog(null);
+      await parse(p, false, false, false);
+      notify(
+        "Projet ALE importé. Enregistrez-le pour le conserver sur ce navigateur.",
+      );
+    } catch (e) {
+      notify(`Projet refusé : ${textError(e)}`, "error");
+    }
+  }
+  function makeNew() {
+    if (!mayDiscard()) return;
+    invalidate();
+    replace(newProject(library.current), false);
+    setGeometry([]);
+    setIssues([]);
+    setDirty(false);
+    setHasSaved(false);
+    setMessages([]);
+  }
+  function removeLayer(id: string) {
+    const p = current.current,
+      operations = p.operations.filter((o) => o.layerId !== id);
+    void parse({
+      ...p,
+      layers: p.layers.filter((l) => l.id !== id),
+      operations,
+      selectedOperation: operations.some((o) => o.id === p.selectedOperation)
+        ? p.selectedOperation
+        : (operations[0]?.id ?? ""),
+    });
+  }
+  function addOperation() {
+    const p = current.current,
+      layer = p.layers.find((l) => l.kind === "top");
+    if (!layer || !p.tools.length) {
+      notify("Importez du cuivre supérieur et créez un outil.", "warning");
+      return;
+    }
+    const operation = createOperation(layer, p.tools);
+    edit((p) => ({
+      ...p,
+      operations: [...p.operations, operation],
+      selectedOperation: operation.id,
+    }));
+  }
+  function resize(
+    event: React.PointerEvent<HTMLDivElement>,
+    side: "leftWidth" | "rightWidth",
+  ) {
+    const start = event.clientX,
+      value = current.current.display[side],
+      target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    const move = (e: PointerEvent) =>
+      display(
+        side,
+        Math.max(
+          side === "leftWidth" ? 220 : 260,
+          Math.min(
+            480,
+            value + (e.clientX - start) * (side === "leftWidth" ? 1 : -1),
+          ),
+        ),
+      );
+    const end = () => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", end);
+      target.removeEventListener("pointercancel", end);
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", end);
+    target.addEventListener("pointercancel", end);
+  }
+  const params = op?.params ?? DEFAULT_PARAMS,
+    diameter =
+      tool?.kind === "vbit"
+        ? tool.tipDiameter +
+          2 * params.depth * Math.tan((tool.angle * Math.PI) / 360)
+        : (tool?.diameter ?? 0);
+  const unknown = project.layers.some((l) => l.kind === "unknown"),
+    canCalculate =
+      !!op &&
+      !busy &&
+      !issues.length &&
+      !unknown &&
+      geometry.length === project.layers.length;
+  const canExport =
+    !!result?.cam.exportAllowed && !busy && !issues.length && !unknown;
+  const status = busy
+    ? t("computing")
+    : result
+      ? result.cam.exportAllowed
+        ? t("valid")
+        : t("blocked")
+      : project.layers.length
+        ? t("stale")
+        : t("none");
+  const position = result ? simulationPosition(result, progress) : null;
+  const diagnosticWarnings = geometry.flatMap((g) =>
+    g.warnings.map(
+      (w) => `${project.layers.find((l) => l.id === g.id)?.name} : ${w}`,
+    ),
+  );
+  return (
+    <main
+      className="atelier"
+      onDragEnter={(e) => {
+        if (e.dataTransfer.types.includes("Files")) {
+          e.preventDefault();
+          dragDepth.current++;
+          setDrop(true);
+        }
+      }}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+      }}
+      onDragLeave={() => {
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (!dragDepth.current) setDrop(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        dragDepth.current = 0;
+        setDrop(false);
+        void importFiles(e.dataTransfer.files);
+      }}
+    >
+      <header className="app-header">
+        <div className="identity">
+          <span className="ale-word">ALE</span>
+          <div>
+            <h1>PCB Studio</h1>
+            <span>{t("workshop")}</span>
+          </div>
+        </div>
+        <div className="project-title">
+          <input
+            aria-label={t("nameProject")}
+            value={project.name}
+            maxLength={200}
+            onChange={(e) =>
+              edit((p) => ({ ...p, name: e.target.value }), false)
+            }
+          />
+          <span className={dirty ? "unsaved" : ""}>
+            {dirty
+              ? t("dirty")
+              : hasSaved
+                ? t("saved")
+                : "Projet local non enregistré"}
+          </span>
+        </div>
+        <div className="mode-pill">
+          <i />
+          {t("simulation")}
+        </div>
+      </header>
+      <nav className="command-bar" aria-label="Actions du projet">
+        <div>
+          {(
+            ["new", "open", "save", "import", "export", "settings"] as const
+          ).map((key) => (
+            <button
+              key={key}
+              className={key === "save" ? "command-save" : ""}
+              disabled={key === "save" && saving}
+              onClick={() => {
+                if (key === "new") makeNew();
+                if (key === "open") void openList();
+                if (key === "save") void save();
+                if (key === "import") filesInput.current?.click();
+                if (key === "export") setDialog("export");
+                if (key === "settings") setDialog("settings");
+              }}
+            >
+              {key === "save" && saving ? "Enregistrement…" : t(key)}
+            </button>
+          ))}
+        </div>
+        <span>{t("localOnly")}</span>
+      </nav>
+      <input
+        ref={filesInput}
+        hidden
+        type="file"
+        multiple
+        aria-label="Importer Gerber et Excellon"
+        accept=".gbr,.ger,.gerber,.gtl,.gbl,.gko,.gm1,.drl,.xln,.exc,.gbrjob,.json"
+        onChange={(e) => {
+          void importFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={projectInput}
+        hidden
+        type="file"
+        accept=".json"
+        aria-label="Importer une sauvegarde ALE"
+        onChange={(e) => {
+          if (e.target.files?.[0]) void restoreFile(e.target.files[0]);
+          e.target.value = "";
+        }}
+      />
+      <div className="hardware-banner">
+        <span className="p1-tag">P1</span>
+        <strong>{t("hardwareWarning")}</strong>
+        <span>Aucun accès CNC · aucun palpage · aucune connexion série</span>
+      </div>
+      <div
+        className="atelier-grid"
+        style={
+          {
+            "--left-width": `${project.display.leftWidth}px`,
+            "--right-width": `${project.display.rightWidth}px`,
+          } as CSSProperties
+        }
+      >
+        <aside className="project-panel">
+          <div className="section-heading">
+            <h2>{t("project")}</h2>
+            <span>{project.layers.length} fichiers</span>
+          </div>
+          <h3>{t("files")}</h3>
+          {!project.layers.length && (
+            <p className="muted">Les fichiers importés apparaîtront ici.</p>
+          )}
+          <div className="layer-tree">
+            {project.layers.map((layer) => (
+              <div
+                className={`layer-item ${layer.kind}`}
+                key={layer.id}
+                data-testid={`layer-${layer.name}`}
+              >
+                <div className="layer-row">
+                  <input
+                    type="checkbox"
+                    aria-label={`Visibilité ${layer.name}`}
+                    checked={layer.visible}
+                    onChange={(e) =>
+                      edit(
+                        (p) => ({
+                          ...p,
+                          layers: p.layers.map((l) =>
+                            l.id === layer.id
+                              ? { ...l, visible: e.target.checked }
+                              : l,
+                          ),
+                        }),
+                        false,
+                      )
+                    }
+                  />
+                  <span className={`layer-dot ${layer.kind}`} />
+                  <span title={layer.name}>{layer.name}</span>
+                  <button
+                    className="icon-button"
+                    disabled={!!busy}
+                    aria-label={`Supprimer ${layer.name}`}
+                    onClick={() => removeLayer(layer.id)}
+                  >
+                    ×
+                  </button>
+                </div>
+                <div className="layer-meta">
+                  <select
+                    aria-label={`Rôle ${layer.name}`}
+                    value={layer.kind}
+                    disabled={!!busy}
+                    onChange={(e) =>
+                      void parse({
+                        ...current.current,
+                        layers: current.current.layers.map((l) =>
+                          l.id === layer.id
+                            ? { ...l, kind: e.target.value as LayerKind }
+                            : l,
+                        ),
+                      })
+                    }
+                  >
+                    {(
+                      [
+                        "top",
+                        "bottom",
+                        "drill",
+                        "outline",
+                        "job",
+                        "unknown",
+                      ] as const
+                    ).map((k) => (
+                      <option value={k} key={k}>
+                        {kindLabel(k)}
+                      </option>
+                    ))}
+                  </select>
+                  <span>
+                    {geometry.find((g) => g.id === layer.id)?.units ?? "—"} → mm
+                  </span>
+                </div>
+                {issues
+                  .filter((i) => i.file === layer.name)
+                  .map((i, index) => (
+                    <p className="error-inline" key={index}>
+                      {i.message}
+                    </p>
+                  ))}
+              </div>
+            ))}
+          </div>
+          <div className="operation-heading">
+            <h3>{t("operations")}</h3>
+            <button
+              className="icon-button"
+              aria-label={t("addOperation")}
+              onClick={addOperation}
+            >
+              ＋
+            </button>
+          </div>
+          <div className="operation-list">
+            {project.operations.map((o, index) => (
+              <div className={o.id === op?.id ? "selected" : ""} key={o.id}>
+                <button
+                  aria-label={`Sélectionner ${o.name}`}
+                  aria-pressed={o.id === op?.id}
+                  onClick={() =>
+                    edit((p) => ({ ...p, selectedOperation: o.id }))
+                  }
+                >
+                  <span>{String(index + 1).padStart(2, "0")}</span>
+                  <strong>{o.name}</strong>
+                  <small>
+                    {project.tools.find((t) => t.id === o.toolId)?.name ??
+                      "Outil absent"}
+                  </small>
+                </button>
+                <button
+                  className="icon-button"
+                  aria-label={`Supprimer l’opération ${index + 1}`}
+                  onClick={() =>
+                    edit((p) => {
+                      const operations = p.operations.filter(
+                        (v) => v.id !== o.id,
+                      );
+                      return {
+                        ...p,
+                        operations,
+                        selectedOperation:
+                          p.selectedOperation === o.id
+                            ? (operations[0]?.id ?? "")
+                            : p.selectedOperation,
+                      };
+                    })
+                  }
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+          <button className="full-width" onClick={() => setDialog("tools")}>
+            {t("tools")}
+          </button>
+          <div className="sample-card">
+            <span>{t("samples")}</span>
+            <p>Une carte, quatre couches alignées, des valeurs d’essai.</p>
+            <button disabled={!!busy} onClick={() => void loadDemo()}>
+              Charger la carte de démonstration
+            </button>
+          </div>
+          <a className="lab-link" href="?mode=qualification">
+            {t("lab")} ↗
+          </a>
+        </aside>
+        <div
+          className="panel-resizer"
+          role="separator"
+          aria-label="Largeur du panneau projet"
+          aria-orientation="vertical"
+          aria-valuemin={220}
+          aria-valuemax={480}
+          aria-valuenow={project.display.leftWidth}
+          tabIndex={0}
+          onPointerDown={(e) => resize(e, "leftWidth")}
+          onKeyDown={(e) => {
+            if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
+              e.preventDefault();
+              display(
+                "leftWidth",
+                Math.max(
+                  220,
+                  Math.min(
+                    480,
+                    project.display.leftWidth +
+                      (e.key === "ArrowRight" ? 10 : -10),
+                  ),
+                ),
+              );
+            }
+          }}
+        />
+        <section className="center-panel">
+          <div className="canvas-heading">
+            <div>
+              <span className="eyebrow">VUE DU CIRCUIT</span>
+              <h2>{project.name || "Projet"}</h2>
+            </div>
+            <span
+              role="status"
+              aria-label="État du calcul P1"
+              className={`calculation-state ${result && !canExport ? "danger" : ""}`}
+            >
+              {status}
+            </span>
+          </div>
+          <BoardStage
+            layers={project.layers}
+            geometry={geometry}
+            result={result}
+            progress={progress}
+            display={project.display}
+            setDisplay={display}
+          />
+          <section className="playback-panel">
+            <div className="playback-title">
+              <h3>Simulation du G-Code</h3>
+              <span>
+                {position
+                  ? position.rapid
+                    ? "Déplacement rapide"
+                    : "Usinage simulé"
+                  : "Aucun mouvement calculé"}
+              </span>
+            </div>
+            <div className="playback-controls">
+              <button
+                className="primary"
+                disabled={!result || !!busy}
+                onClick={() => {
+                  if (progress >= 1) setProgress(0);
+                  setPlaying(!playing);
+                }}
+              >
+                {playing ? t("pause") : t("play")}
+              </button>
+              <button
+                disabled={!result}
+                aria-label={t("reset")}
+                onClick={() => {
+                  setPlaying(false);
+                  setProgress(0);
+                }}
+              >
+                ↺
+              </button>
+              <input
+                aria-label="Progression de simulation"
+                type="range"
+                min={0}
+                max={1000}
+                disabled={!result}
+                value={progress * 1000}
+                onChange={(e) => {
+                  setPlaying(false);
+                  setProgress(e.target.valueAsNumber / 1000);
+                }}
+              />
+              <output data-testid="simulation-progress">
+                {Math.round(progress * 100)} %
+              </output>
+              <label className="speed-select">
+                {t("speed")}
+                <select
+                  aria-label={t("speed")}
+                  value={project.display.speed}
+                  onChange={(e) => display("speed", Number(e.target.value))}
+                >
+                  {[0.25, 0.5, 1, 2, 4, 8].map((v) => (
+                    <option value={v} key={v}>
+                      ×{v}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="position-readout" data-testid="tool-position">
+              {(["x", "y", "z"] as const).map((axis) => (
+                <span key={axis}>
+                  {axis.toUpperCase()}{" "}
+                  <b>{position?.[axis].toFixed(3) ?? "—"}</b>
+                </span>
+              ))}
+              <small>
+                mm · rapides estimés à 600 mm/min, sans accélération
+              </small>
+            </div>
+          </section>
+        </section>
+        <div
+          className="panel-resizer"
+          role="separator"
+          aria-label="Largeur du panneau paramètres"
+          aria-orientation="vertical"
+          aria-valuemin={260}
+          aria-valuemax={480}
+          aria-valuenow={project.display.rightWidth}
+          tabIndex={0}
+          onPointerDown={(e) => resize(e, "rightWidth")}
+          onKeyDown={(e) => {
+            if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
+              e.preventDefault();
+              display(
+                "rightWidth",
+                Math.max(
+                  260,
+                  Math.min(
+                    480,
+                    project.display.rightWidth +
+                      (e.key === "ArrowLeft" ? 10 : -10),
+                  ),
+                ),
+              );
+            }
+          }}
+        />
+        <aside className="parameters-panel">
+          <div className="section-heading">
+            <h2>Paramètres d’isolation</h2>
+          </div>
+          {op ? (
+            <>
+              <label className="field">
+                {t("selectedOperation")}
+                <select
+                  aria-label={t("selectedOperation")}
+                  value={op.id}
+                  onChange={(e) =>
+                    edit((p) => ({ ...p, selectedOperation: e.target.value }))
+                  }
+                >
+                  {project.operations.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                Couche cuivre
+                <select
+                  aria-label="Couche de l’opération"
+                  value={op.layerId}
+                  onChange={(e) =>
+                    edit((p) => ({
+                      ...p,
+                      operations: p.operations.map((o) =>
+                        o.id === op.id ? { ...o, layerId: e.target.value } : o,
+                      ),
+                    }))
+                  }
+                >
+                  {project.layers
+                    .filter((l) => l.kind === "top" || l.kind === "bottom")
+                    .map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="field">
+                {t("tool")}
+                <select
+                  aria-label={t("tool")}
+                  value={tool?.id ?? ""}
+                  onChange={(e) => {
+                    const next = project.tools.find(
+                      (t) => t.id === e.target.value,
+                    )!;
+                    edit((p) => ({
+                      ...p,
+                      operations: p.operations.map((o) =>
+                        o.id === op.id
+                          ? {
+                              ...o,
+                              toolId: next.id,
+                              params: {
+                                ...o.params,
+                                feedXY: next.feedXY,
+                                feedZ: next.feedZ,
+                                spindle: next.spindle,
+                              },
+                            }
+                          : o,
+                      ),
+                    }));
+                  }}
+                >
+                  {project.tools.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="example-label">{t("example")}</p>
+              <fieldset disabled={busy === "import"}>
+                <legend>Géométrie de l’outil</legend>
+                <div className="paired-fields">
+                  {(["angle", "tipDiameter"] as const).map((key) => (
+                    <label className="field" key={key}>
+                      {t(key)}
+                      <div className="number-field">
+                        <input
+                          aria-label={t(key)}
+                          type="number"
+                          step={key === "angle" ? 1 : 0.01}
+                          disabled={tool?.kind !== "vbit"}
+                          value={
+                            tool && !Number.isNaN(tool[key]) ? tool[key] : ""
+                          }
+                          onChange={(e) =>
+                            updateTool(key, e.target.valueAsNumber)
+                          }
+                        />
+                        <span>{key === "angle" ? "°" : "mm"}</span>
+                      </div>
+                    </label>
+                  ))}
+                </div>
+                <div className="effective-diameter">
+                  <span>Diamètre effectif théorique</span>
+                  <strong data-testid="effective-diameter">
+                    {Number.isFinite(diameter) ? diameter.toFixed(4) : "—"}{" "}
+                    <small>mm</small>
+                  </strong>
+                  <code>D = d + 2h × tan(α / 2)</code>
+                </div>
+              </fieldset>
+              <fieldset disabled={busy === "import"}>
+                <legend>Gravure</legend>
+                {(
+                  [
+                    "depth",
+                    "passes",
+                    "width",
+                    "feedXY",
+                    "feedZ",
+                    "spindle",
+                    "safeZ",
+                  ] as const
+                ).map((key) => (
+                  <label className="field compact-field" key={key}>
+                    <span>{t(key)}</span>
+                    <div className="number-field">
+                      <input
+                        aria-label={t(key)}
+                        type="number"
+                        step={key === "passes" || key === "spindle" ? 1 : 0.01}
+                        value={Number.isNaN(params[key]) ? "" : params[key]}
+                        onChange={(e) =>
+                          updateParams(key, e.target.valueAsNumber)
+                        }
+                      />
+                      <span>
+                        {key === "spindle"
+                          ? "tr/min"
+                          : key === "feedXY" || key === "feedZ"
+                            ? "mm/min"
+                            : key === "passes"
+                              ? ""
+                              : "mm"}
+                      </span>
+                    </div>
+                  </label>
+                ))}
+              </fieldset>
+              <p className="muted small">
+                Recouvrement 50 %. La largeur peut augmenter le nombre de
+                passes, jusqu’à 4. Marge numérique : 0,015 mm.
+              </p>
+              <button
+                className="primary full-width"
+                disabled={!canCalculate}
+                onClick={() => void calculate()}
+              >
+                {t("calculate")}
+              </button>
+              {busy && (
+                <button
+                  className="full-width"
+                  onClick={() => {
+                    invalidate();
+                    notify(
+                      "Calcul annulé, aucun parcours exportable.",
+                      "warning",
+                    );
+                  }}
+                >
+                  {t("cancel")}
+                </button>
+              )}
+              <button
+                className="full-width"
+                disabled={!canExport}
+                onClick={() => setDialog("export")}
+              >
+                {t("exportCode")}
+              </button>
+            </>
+          ) : (
+            <div className="no-operation">
+              <p>{t("noOperation")}</p>
+              <button onClick={() => filesInput.current?.click()}>
+                {t("import")}
+              </button>
+            </div>
+          )}
+        </aside>
+      </div>
+      <section className="bottom-panel">
+        <div className="section-heading">
+          <h2>{t("messages")}</h2>
+          <span>{t("hardwareWarning")}</span>
+        </div>
+        <div className="result-metrics">
+          <div>
+            <span>{t("length")}</span>
+            <strong>
+              {result ? result.length.toFixed(2) : "—"} <small>mm</small>
+            </strong>
+          </div>
+          <div>
+            <span>{t("estimate")}</span>
+            <strong>
+              {result
+                ? `${Math.floor(result.estimatedSeconds / 60)} min ${Math.round(result.estimatedSeconds % 60)} s`
+                : "—"}
+            </strong>
+          </div>
+          <div>
+            <span>{t("moves")}</span>
+            <strong>{result?.cam.analysis.segments.length ?? "—"}</strong>
+          </div>
+          <div>
+            <span>{t("collision")}</span>
+            <strong
+              className={result?.cam.clearance.collisions === 0 ? "good" : ""}
+              data-testid="p1-collisions"
+            >
+              {result?.cam.clearance.collisions ?? "—"}
+            </strong>
+          </div>
+          <div>
+            <span>Passes / largeur théorique</span>
+            <strong>
+              {result
+                ? `${result.passes} / ${result.isolationWidth.toFixed(3)} mm`
+                : "—"}
+            </strong>
+          </div>
+          <div>
+            <span>Cuivre protégé retiré</span>
+            <strong>
+              {result ? result.removedArea.toFixed(6) : "—"} <small>mm²</small>
+            </strong>
+          </div>
+        </div>
+        {unknown && (
+          <p role="alert" className="warning-box">
+            Une couche est ambiguë. Attribuez son rôle dans l’arborescence ; les
+            calculs et exports sont bloqués.
+          </p>
+        )}
+        {issues.map((issue, i) => (
+          <p role="alert" className="error" key={i}>
+            {issue.file} : {issue.message}
+          </p>
+        ))}
+        {result && !result.cam.exportAllowed && (
+          <div role="alert" className="error">
+            <strong>Erreurs géométriques : export bloqué.</strong>
+            <p>
+              {result.cam.problems.length} zone(s) inaccessible(s) ou
+              espacement(s) insuffisant(s). Les repères rouges restent visibles
+              sur le circuit.
+            </p>
+            {result.cam.problems.slice(0, 20).map((p, i) => (
+              <p key={i}>
+                X {p.x.toFixed(3)} · Y {p.y.toFixed(3)} : espace{" "}
+                {p.gap?.toFixed(4) ?? "—"} mm, requis{" "}
+                {p.needed?.toFixed(4) ?? "—"} mm
+              </p>
+            ))}
+            {result.cam.warnings.map((w, i) => (
+              <p key={i}>Diagnostic moteur : {w}</p>
+            ))}
+          </div>
+        )}
+        <div
+          className="message-log"
+          role="log"
+          aria-label="Journal de qualification"
+        >
+          {messages.slice(-6).map((m) => (
+            <p className={m.level} key={m.id}>
+              <span>
+                {m.level === "error"
+                  ? "ERREUR"
+                  : m.level === "warning"
+                    ? "AVERT."
+                    : "INFO"}
+              </span>
+              {m.text}
+            </p>
+          ))}
+        </div>
+        {diagnosticWarnings.length > 0 && (
+          <details>
+            <summary>
+              Avertissements des couches ({diagnosticWarnings.length})
+            </summary>
+            {diagnosticWarnings.map((w, i) => (
+              <p key={i}>{w}</p>
+            ))}
+          </details>
+        )}
+        {result && (
+          <details>
+            <summary>
+              {t("inspect")} · {result.cam.analysis.lines} lignes
+            </summary>
+            <pre>{result.cam.gcode}</pre>
+          </details>
+        )}
+        <footer>
+          <span>{t("panHelp")}</span>
+          <a
+            href={`${import.meta.env.BASE_URL}licenses/THIRD_PARTY_NOTICES.txt`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {t("notices")}
+          </a>
+        </footer>
       </section>
-      <aside className="panel parameters"><div className="panel-title"><span>02</span><h2>Pointe en V</h2></div><div className="tool-illustration"><svg viewBox="0 0 200 105" aria-hidden="true"><path d="M 55 5 V 30 L 95 90 H 105 L 145 30 V 5" fill="#24343d" stroke="#a8b8c5" strokeWidth="1.5"/><path d="M 68 75 H 132" stroke="#d39b60" strokeDasharray="4 4"/><path d="M 85 55 Q 100 65 115 55" fill="none" stroke="#68e3d0"/><text x="100" y="47" textAnchor="middle" fill="#68e3d0">α</text><path d="M 95 98 H 105" stroke="#d39b60"/></svg><span>Angle total de la pointe</span></div>
-        {([{key:'angle',label:'Angle total',unit:'°',min:5,max:120,step:1},{key:'tipDiameter',label:'Diamètre de l’extrémité',unit:'mm',min:0.01,max:1,step:0.01},{key:'depth',label:'Profondeur nominale',unit:'mm',min:0.01,max:0.3,step:0.01},{key:'passes',label:'Passes latérales',unit:'',min:1,max:4,step:1}] as const).map(f=><label className="field" key={f.key}><span>{f.label}</span><div className="input-wrap"><input aria-label={f.label} type="number" min={f.min} max={f.max} step={f.step} value={Number.isNaN(tool[f.key])?'':tool[f.key]} onChange={e=>changeTool(f.key,e.target.valueAsNumber)}/><span>{f.unit}</span></div></label>)}
-        <div className="effective"><span>Diamètre effectif</span><strong>{Number.isFinite(diameter)?diameter.toFixed(4):'—'} <small>mm</small></strong><code>D = d + 2h × tan(α / 2)</code></div>
-        <p className="hint">Valeurs d’essai numériques. Ni avances ni profondeurs ne constituent une recette d’usinage.</p>
-        <button className="primary" disabled={!inputs||busy} onClick={()=>inputs&&run(inputs,tool)}>Calculer l’isolation</button>{busy&&<button className="secondary" onClick={cancel}>Annuler le calcul</button>}
-        <button className="secondary export" disabled={!result?.exportAllowed||busy} onClick={download}>Exporter le G-Code de test</button><p className="export-note">Le fichier porte la mention<br/><strong>NON VALIDÉ POUR LE MATÉRIEL</strong>.</p>
-      </aside>
-    </div>
-    <section className="results-panel"><div className="results-heading"><h2>Contrôles de qualification</h2><span>TraceMill · Clipper2 · analyseur indépendant</span></div>
-      {error&&<div className="error" role="alert">{error}</div>}
-      <div className="metrics"><div><span>Dimensions cuivre</span><strong>{board?`${(board.bounds.maxX-board.bounds.minX).toFixed(3)} × ${(board.bounds.maxY-board.bounds.minY).toFixed(3)}`:'—'}<small> mm</small></strong></div><div><span>Pastilles / trous</span><strong>{board?`${board.pads} / ${board.drills.length}`:'—'}</strong></div><div><span>Segments analysés</span><strong>{result?.analysis.segments.length??'—'}</strong></div><div><span>Collisions cuivre</span><strong data-testid="collisions" className={result?.clearance.collisions===0?'good':''}>{result?result.clearance.collisions:'—'}</strong></div><div><span>Calcul CAM + contrôle</span><strong>{result?Math.round(result.elapsedMs):'—'}<small> ms</small></strong></div></div>
-      {result&&<><p className="check-summary">{result.exportAllowed?'Contrôles logiciels réussis sur ce parcours.':'Export bloqué : des régions ne peuvent pas être isolées avec ces paramètres.'} {result.clearance.checked} déplacements de coupe contrôlés avec le rayon outil complet. Cela ne valide pas l’usinage réel.</p>{result.warnings.map((w,i)=><p className="warning-text" key={i}>{w}</p>)}<details><summary>Inspecter le G-Code généré · {result.analysis.lines} lignes</summary><pre>{result.gcode}</pre></details></>}
-      <div className="footer-notes"><span>Cuivre placé à +5 mm du bord du brut numérique · face supérieure uniquement</span><a href={`${import.meta.env.BASE_URL}licenses/THIRD_PARTY_NOTICES.txt`} target="_blank" rel="noreferrer">Licences des composants</a></div>
-    </section>
-  </main>
+      {dialog === "tools" && (
+        <Modal title={t("tools")} close={() => setDialog(null)} wide>
+          <ToolLibrary
+            tools={project.tools}
+            used={new Set(project.operations.map((o) => o.toolId))}
+            onChange={async (tools) => {
+              await storage.saveTools(tools);
+              library.current = structuredClone(tools);
+              edit((p) => ({ ...p, tools }));
+              notify("Bibliothèque enregistrée localement.");
+            }}
+          />
+        </Modal>
+      )}
+      {dialog === "settings" && (
+        <Modal title={t("settings")} close={() => setDialog(null)}>
+          <h3>{t("preferences")}</h3>
+          {(["grid", "paths", "rapids", "swept", "compare"] as const).map(
+            (key) => (
+              <label className="check-row" key={key}>
+                <input
+                  type="checkbox"
+                  checked={project.display[key]}
+                  onChange={(e) => display(key, e.target.checked)}
+                />
+                {t(key)}
+              </label>
+            ),
+          )}
+          <p>
+            Langue : français. Thème sombre. Les préférences sont enregistrées
+            avec le projet.
+          </p>
+          <p className="notice">
+            Aucun accès matériel en P1. La compensation de hauteur reste dans
+            les tests synthétiques ; elle n’est pas appliquée ici.
+          </p>
+          <button onClick={() => setDialog("tools")}>{t("tools")}</button>
+        </Modal>
+      )}
+      {dialog === "open" && (
+        <Modal title={t("open")} close={() => setDialog(null)}>
+          <button
+            className="full-width"
+            onClick={() => projectInput.current?.click()}
+          >
+            {t("openBackup")}
+          </button>
+          <h3>{t("localProjects")}</h3>
+          {!savedProjects.length && <p className="muted">{t("noProjects")}</p>}
+          {savedProjects.map((p) => (
+            <div className="saved-project" key={p.id}>
+              <button onClick={() => void openSaved(p.id)}>
+                <strong>{p.name}</strong>
+                <small>{new Date(p.updatedAt).toLocaleString("fr-FR")}</small>
+              </button>
+              <button
+                aria-label={`Supprimer le projet ${p.name}`}
+                onClick={async () => {
+                  if (
+                    window.confirm(
+                      `Supprimer définitivement « ${p.name} » de ce navigateur ?`,
+                    )
+                  ) {
+                    try {
+                      await storage.deleteProject(p.id);
+                      setSavedProjects(await storage.listProjects());
+                    } catch (e) {
+                      notify(textError(e), "error");
+                    }
+                  }
+                }}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </Modal>
+      )}
+      {dialog === "export" && (
+        <Modal title={t("warnings")} close={() => setDialog(null)}>
+          <p className="notice">
+            <strong>{t("hardwareWarning")}</strong>
+            <br />
+            Aucune validation CNC réelle. Les avances, profondeurs et vitesses
+            restent des valeurs d’essai.
+          </p>
+          <h3>Projet portable</h3>
+          <p>
+            Sources, outils, opérations et préférences ; aucun parcours périmé
+            n’est conservé.
+          </p>
+          <button
+            onClick={() => {
+              try {
+                download(
+                  `${fileStem(project.name)}.ale-pcb.json`,
+                  encodeProject(project),
+                );
+                notify("Projet ALE exporté.");
+              } catch (e) {
+                notify(textError(e), "error");
+              }
+            }}
+          >
+            {t("exportProject")}
+          </button>
+          <h3>Programme GRBL · opération sélectionnée</h3>
+          <p>
+            {result
+              ? `${result.cam.clearance.checked} mouvements de coupe contrôlés · ${result.cam.clearance.collisions} collision(s).`
+              : "Recalculez les trajectoires avant d’exporter."}
+          </p>
+          <p>
+            Repère source XY inchangé. Z0 théorique au cuivre. Aucun réglage
+            d’origine machine n’est effectué.
+          </p>
+          {diagnosticWarnings.map((w, i) => (
+            <p className="warning-text" key={i}>
+              {w}
+            </p>
+          ))}
+          {result?.cam.warnings.map((w, i) => (
+            <p className="error" key={i}>
+              {w}
+            </p>
+          ))}
+          {!canExport && (
+            <p className="error">
+              Export G-Code bloqué : calcul absent, périmé ou erreurs à
+              corriger.
+            </p>
+          )}
+          <button
+            className="primary full-width"
+            disabled={!canExport}
+            onClick={() => {
+              if (!canExport || !result) return;
+              download(
+                `${fileStem(project.name)}-SIMULATION-NON-VALIDE.nc`,
+                result.cam.gcode,
+                "text/plain",
+              );
+              setDialog(null);
+              notify("G-Code de test exporté avec avertissement matériel.");
+            }}
+          >
+            {t("confirmExport")}
+          </button>
+        </Modal>
+      )}
+      {drop && (
+        <div className="drop-overlay">
+          <strong>Déposer les fichiers dans le projet</strong>
+          <span>
+            Gerber · Excellon · Gerber Job · Edge.Cuts Gerber · projet ALE
+          </span>
+        </div>
+      )}
+    </main>
+  );
 }

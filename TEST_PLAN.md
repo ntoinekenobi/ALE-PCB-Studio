@@ -1,6 +1,6 @@
 # Plan de tests et de qualification
 
-> Mise à jour ALP-0B, 24/11/2026 : l’architecture générale a été validée et un prototype de qualification existe désormais. Ce document conserve la spécification/l’étude initiale ; les constats exécutés, versions épinglées et restrictions actuelles sont dans [QUALIFICATION_REPORT.md](QUALIFICATION_REPORT.md). Le pilotage matériel et la phase suivante restent non démarrés.
+> Mise à jour P1, 24/11/2026 : ALP-0B a été validée et P1 autorisée puis livrée. Ce document conserve la spécification/l’étude initiale ; les fonctions exécutées, tests, captures et limites actuelles sont dans [P1_VALIDATION_REPORT.md](P1_VALIDATION_REPORT.md). Aucun pilotage matériel n’a commencé.
 
 
 24 novembre 2026 — phase 0. **Ce document définit des tests futurs. Aucun test applicatif, firmware ou matériel ALE n’a été exécuté pendant cette phase.** Seule la cohérence du dossier documentaire fait l’objet d’une vérification locale.
@@ -210,3 +210,11 @@ Le plan ci-dessus reste la cible du produit complet. L’exécution ALP-0B couvr
 Dernière qualification complète : **39 tests Vitest et 6 tests Playwright réussis**, types et build réussis. Commande : `ALP_BROWSER_CHANNEL=chrome npm run qualify`. Les valeurs et rapports bruts sont disponibles dans [le rapport ALP-0B](QUALIFICATION_REPORT.md) et `reports/`. Ce décompte ne signifie pas que toutes les lignes du plan initial sont réalisées.
 
 Non exécutés : corpus externe complet, tests différentiels avec un autre CAM, suites amont complètes, stockage, protocole GRBL, Windows et niveaux T3–T5. Aucune validation matérielle n’a eu lieu.
+
+## 13. Couverture exécutée en P1
+
+ALP-0B validée et figée avant P1 au tag `alp-0b-validated`. Les 39 contrôles historiques sont conservés ; l’assertion Excellon distingue désormais le décimal littéral valide des entiers ambigus. Les 6 scénarios navigateur ciblent l’URL explicite du laboratoire historique. Les nouvelles suites ajoutent 25 tests logiciels et 12 scénarios navigateur : import simultané et repères communs, Excellon décimal KiCad et Gerber Job, empreintes G-Code historiques, outils, paramètres, invalidations, simulation/export, outils persistants, IndexedDB, format portable et vue française.
+
+Un défaut IndexedDB est injecté à la deuxième écriture pour vérifier l’annulation atomique et le maintien de l’état non enregistré. La restauration recharge les sources et paramètres mais jamais un ancien parcours. Les modes développement et production sont testés avec les mêmes scénarios.
+
+Résultat : **64 tests logiciels et 18 scénarios navigateur**, plus types/build et mesures de cinq circuits en coordonnées source. Preuves, captures et limites : [P1_VALIDATION_REPORT.md](P1_VALIDATION_REPORT.md). Aucun niveau matériel T3–T5 ni protocole GRBL n’a été exécuté.

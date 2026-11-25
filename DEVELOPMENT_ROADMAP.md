@@ -1,28 +1,28 @@
 # Feuille de route et portes de validation
 
-24 novembre 2026 — architecture ALP-0 validée, qualification ALP-0B réalisée ; poursuite P1 à approuver. Les phases sont des incréments vérifiables, pas un engagement de durée. Une phase échouée revient à sa qualification ; on ne contourne pas un défaut de sécurité pour tenir un calendrier.
+24 novembre 2026 — architecture ALP-0 et qualification ALP-0B validées ; P1 livrée pour revue. Les phases sont des incréments vérifiables, pas un engagement de durée. Une phase échouée revient à sa qualification ; on ne contourne pas un défaut de sécurité pour tenir un calendrier.
 
 ## 1. État réel du projet
 
-| Élément | État après ALP-0B |
+| Élément | État après P1 |
 | --- | --- |
-| Architecture ALP-0 | Validée explicitement par l’utilisateur |
-| Prototype de qualification | React/TypeScript/Vite, Canvas/SVG, vrai worker, import/isolation/export/simulation exécutables |
-| TraceMill / Clipper2 | Sous-ensemble retenu pour le profil testé, voir rapport et limitations |
-| Tests | 39 tests logiciels ; 6 tests navigateur ; corpus de 5 circuits et charge de 300 pastilles |
-| Résultats | Mesures dimensionnelles, collisions, hauteur synthétique et rapports JSON dans `reports/` |
-| Licence ALE | Choix de redistribution encore ouvert ; licences tierces conservées |
-| Contrôleur / machine | Aucun accès, aucune commande, aucune écriture EEPROM |
-| Phase 1 complète | Non commencée ; validation des résultats ALP-0B attendue |
+| ALP-0 et ALP-0B | Validés explicitement par l’utilisateur |
+| Référence Git | Commit `4fffe2c23fa1e1591fdacd30803ae2ea330c6496`, tag `alp-0b-validated` avant modification |
+| P1 | Atelier français, import multicouche, vue métrique, outils, IndexedDB, projets portables, simulation/export |
+| Moteur et dépendances | 26 fichiers amont, versions et lockfile inchangés ; cinq exports ALP-0B bit à bit identiques |
+| Tests | 64 tests logiciels (39 historiques + 25 P1), 18 scénarios navigateur (6 historiques + 12 P1) |
+| Matériel | Aucun accès série, mouvement, EEPROM, broche, palpage ou firmware |
+| Déploiement | Aucun déploiement public ni push |
+| Suite | Validation de P1 attendue ; aucun pilotage matériel autorisé |
 
 ## 2. Progression proposée
 
 ```mermaid
 flowchart LR
   P0[P0 Étude] --> G0{Accord utilisateur}
-  G0 --> Q[ALP-0B Qualification exécutée]
-  Q --> G0B{Validation résultats}
-  G0B --> P1[P1 Socle produit et interface]
+  G0 --> Q[ALP-0B Validée]
+  Q --> G0B{Accord P1 obtenu}
+  G0B --> P1[P1 Interface livrée]
   P1 --> P2[P2 Import et visualisation]
   P2 --> P3[P3 CAM et export]
   P3 --> P4[P4 Protocole simulé]
@@ -43,23 +43,21 @@ flowchart LR
 
 Mission explicitement autorisée après approbation de l’architecture, avant l’interface complète P1. Prototype local, extraction ciblée de 26 modules TraceMill, Clipper2 épinglé, cinq circuits synthétiques, benchmark, contrôles indépendants et compensation purement numérique. Les essais et décisions sont consignés dans [QUALIFICATION_REPORT.md](QUALIFICATION_REPORT.md), [GEOMETRY_RESULTS.md](reports/GEOMETRY_RESULTS.md), [CAM_ADAPTER.md](CAM_ADAPTER.md), [LIMITATIONS.md](LIMITATIONS.md) et [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
-**Décision technique :** retenir l’adaptateur TraceMill/Clipper2 pour la suite restreinte ; ne pas employer la politique brute de carte de hauteur amont pour une exécution réelle. **Porte G0B :** validation du rapport et autorisation explicite de poursuivre P1. L’accord ALP-0 ne vaut pas autorisation de phase suivante après cette mission.
+**Décision technique :** retenir l’adaptateur TraceMill/Clipper2 pour la suite restreinte ; ne pas employer la politique brute de carte de hauteur amont pour une exécution réelle. **Porte G0B : franchie** par validation explicite de l’utilisateur et autorisation P1. Le jalon a été commité et tagué avant toute modification.
 
-### P1 — Socle produit et interface, sans matériel
+### P1 — Socle produit et interface : livrée, sans matériel
 
-**Entrée :** G0B approuvée. Choisir la licence du code original avant redistribution publique ; les notices des modules tiers déjà incorporés sont conservées.
+**Entrée :** autorisation P1 reçue ; jalon ALP-0B préservé. Le choix de licence du code original reste distinct, avant redistribution publique.
 
-Transformer le prototype de qualification en socle produit React/TypeScript/Vite avec mode simulation évident et interface d’atelier. Réutiliser les contrats et harnais existants, améliorer navigation, gestion des projets et diagnostics. Étendre la qualification sur exports réels KiCad et corpus de conformité ; exécuter les suites amont pertinentes et compléter les comparaisons indépendantes. Ne pas considérer le corpus ALP-0B comme une validation universelle des imports.
+Livraison effectuée : atelier React/TypeScript/Vite en français, panneaux redimensionnables, vue Canvas/SVG métrique avec zoom/pan/mesure, imports Gerber/Excellon/Edge.Cuts Gerber, lecture des manifestes KiCad `.gbrjob`, rôles et visibilité, outils locaux modifiables, opérations, paramètres d’usinage, compensation inverse du placement interne pour conserver les coordonnées source à l’export, simulation et rapports d’erreurs. IndexedDB et format ALE portable versionné sont implémentés. Le moteur CAM amont n’est pas modifié.
 
-Épingler commit source et versions effectivement résolues, produire lockfile et notices, examiner licences transitives et alertes de dépendances. Si TS est insuffisant, comparer Clipper2-WASM sous le même contrat. Pas de nouveau moteur géométrique complet pour contourner un échec de qualification.
+**Sortie mesurée :** 39 tests historiques et 25 tests P1 ; 6 scénarios historiques et 12 scénarios P1 ; build statique et vérification des versions. Les mesures, captures réelles et restrictions sont dans [P1_VALIDATION_REPORT.md](P1_VALIDATION_REPORT.md). Forets/fraises restent des profils de bibliothèque, Edge.Cuts un contour affiché, le CAM limité à l’isolation V supérieure par opération.
 
-**Sortie mesurable :** build statique autonome, calcul dans worker, annulation, résultats géométriques élémentaires conformes, zéro dépendance native dans le bundle navigateur. Rapport « retenu/refusé/à compléter » pour chaque bibliothèque. Pas de bouton réel opérationnel ni d’ouverture de port.
+**Porte de revue P1 :** présenter les résultats et attendre validation. Aucun transport réel ou simulé GRBL n’a été ajouté dans cette livraison. Une autorisation matérielle future reste nécessaire et ne découle pas de l’accord P1.
 
-**Décision en cas d’échec :** choisir une autre bibliothèque ou rediscuter une voie GPL ; publier les raisons et les impacts avant d’étendre le développement.
+### P2 — Consolidation des imports, repères et persistance
 
-### P2 — Import, repères, visualisation et persistance
-
-Implémenter imports Gerber/Excellon/Edge.Cuts, gestion des unités et diagnostics stricts, calques, transformations de face, visualisation, mesure et stockage versionné. Une face cuivre choisie est usinable à ce stade conceptuel ; l’affichage de deux faces ne signifie pas double face qualifié.
+Consolider les fonctions d’import, unités, diagnostics, calques, mesure et stockage déjà livrées en P1 avec un corpus externe représentatif et des tests de conformité plus larges. Qualifier les transformations de face et migrations futures séparément. Une face cuivre choisie est usinable à ce stade conceptuel ; l’affichage de deux faces ne signifie pas double face qualifié.
 
 **Sortie :** corpus de conformité et fichiers négatifs testés ; trou, contour, boîte englobante et polarité conformes ; aucun export possible après construction inconnue ou unité ambiguë. Sauvegarde/restauration sans modification des coordonnées et refus des versions futures inconnues. Aucun déplacement matériel.
 
@@ -128,16 +126,14 @@ Pour chaque phase, conserver : commit ALE, versions tierces, corpus et empreinte
 | PCB change de forme après mesure | Profondeur d’isolation erronée | Fixation, mesure de répétabilité et points de contrôle P6/P7 |
 | Licence non résolue | Module non distribuable comme prévu | Notices tierces établies en ALP-0B ; licence du code original à choisir avant redistribution |
 
-## 5. Validation demandée après ALP-0B
+## 5. Validation demandée après P1
 
-L’architecture React/TypeScript/Vite, Canvas/SVG, CAM indépendant, workers, IndexedDB futur et Web Serial futur est déjà approuvée. Cette livraison ne demande pas de la valider une deuxième fois.
+L’architecture et ALP-0B sont validées ; P1 a été explicitement autorisée. La présente revue porte sur les livrables P1, leur ergonomie, leurs résultats et leurs limitations.
 
-La prochaine décision porte sur :
+1. Accepter l’atelier local P1 et le périmètre CAM conservé.
+2. Définir, après retour utilisateur, l’incrément suivant de consolidation logicielle.
+3. Conserver les portes de qualification simulée puis matérielle : aucun pilotage réel avant accord spécifique.
 
-1. Acceptation des résultats ALP-0B et des limitations observées.
-2. Conservation du sous-ensemble TraceMill/Clipper2 derrière l’adaptateur documenté.
-3. Autorisation de commencer P1 pour l’interface complète et le socle produit, toujours sans pilotage matériel.
+Le choix de licence du code original reste distinct pour une future redistribution. Aucun déploiement public n’est demandé.
 
-Le choix MIT pour le code original reste une proposition distincte pour une future redistribution publique. Les essais matériels demandent leur propre accord à G1, après les validations logicielles prévues.
-
-**Arrêt à cette porte : P1 et le pilotage matériel ne sont pas commencés.**
+**Arrêt après livraison P1. Aucun pilotage matériel commencé.**

@@ -63,3 +63,15 @@ npm run check
 Pour une mise à jour future : examiner le diff des fichiers concernés et de leurs dépendances, revoir licence et périmètre, modifier explicitement le commit épinglé, réextraire, contrôler les fichiers devenus inutiles et relancer toute la qualification. Ne jamais modifier silencieusement les fichiers vendor : préférer un correctif dans l’adaptateur ou une modification amont versionnée et documentée.
 
 La compensation synthétique est isolée dans `src/cam/synthetic-height.ts`, importée uniquement par les tests et le script de mesures. Elle ne fait pas partie du chemin UI/worker d’export normal. La chaîne de provenance synthétique est un verrou fonctionnel de test, pas un mécanisme d’authentification d’une future carte réelle.
+
+## Extension P1 — novembre 2026
+
+L’adaptateur historique conserve son comportement par défaut et ses sorties exactes, vérifiées contre le tag `alp-0b-validated`. Les 26 fichiers amont n’ont pas changé. Deux options ALE sont ajoutées à la demande : `sourceCoordinates` et `machining` (avance XY/Z, consigne broche, hauteur sûre). Les paramètres sont validés avant construction du contexte ; les versions de dépendances restent identiques.
+
+En mode P1, les géométries de couches sont conservées dans leur repère source. L’isolation est calculée dans le brut numérique historique puis la translation de placement est inversée sur les mouvements, avant post-traitement et contrôles indépendants. La boîte de contrôle se déplace du même vecteur. Le G-Code relu est ainsi contrôlé dans le même repère que le cuivre affiché ; aucune transformation individuelle des couches n’est appliquée.
+
+`src/cam/workshop-adapter.ts` ajoute l’import de couches et le calcul d’une opération de projet. Les contours utilisent les traits centraux Gerber. Les couches inconnues sont bloquantes ; seuls le cuivre supérieur et les pointes V sont autorisés pour CAM. Le nombre de passes est déterminé à partir du minimum demandé et de la largeur nominale, avec refus au-delà de quatre.
+
+La comparaison du cuivre utilise les fonctions existantes `strokePaths`, `union` et `difference` de la bibliothèque retenue, sans nouveau moteur de booléens. Une aire de cuivre protégé théoriquement retirée supérieure à 0,0001 mm² bloque aussi l’export. Cette comparaison n’est pas indépendante de Clipper ; le contrôle analytique des distances, lui, reste indépendant et obligatoire.
+
+Le worker P1 est distinct du laboratoire historique. L’import et le calcul sont annulables et limités à 30 secondes ; les résultats périmés ne sont pas retenus. Les projets persistés ne contiennent jamais de résultats CAM. Voir [P1_VALIDATION_REPORT.md](P1_VALIDATION_REPORT.md) pour les preuves et restrictions.

@@ -1,0 +1,193 @@
+{
+  "phase": "P1",
+  "date": "2026-11-24",
+  "executedAt": "2026-11-25T08:07:39.768Z",
+  "baselineCommit": "4fffe2c23fa1e1591fdacd30803ae2ea330c6496",
+  "baselineTag": "alp-0b-validated",
+  "environment": {
+    "node": "v24.14.0",
+    "os": "darwin",
+    "architecture": "arm64",
+    "cpu": "Apple M6"
+  },
+  "dependenciesUnchanged": true,
+  "lockfileUnchanged": true,
+  "hardwareValidated": false,
+  "tests": {
+    "unitPassed": 64,
+    "browserPassed": 18,
+    "browserFailed": 0
+  },
+  "fixtures": [
+    {
+      "id": "through-hole",
+      "expectedSourceBoundsMm": [
+        4,
+        4,
+        16,
+        16
+      ],
+      "actualSourceBoundsMm": [
+        4,
+        4,
+        16,
+        16
+      ],
+      "maxBoundsErrorMm": 0,
+      "holes": [
+        {
+          "x": 5,
+          "y": 5,
+          "diameter": 0.8,
+          "plated": true
+        },
+        {
+          "x": 15,
+          "y": 5,
+          "diameter": 0.8,
+          "plated": true
+        },
+        {
+          "x": 5,
+          "y": 15,
+          "diameter": 0.8,
+          "plated": true
+        },
+        {
+          "x": 15,
+          "y": 15,
+          "diameter": 0.8,
+          "plated": true
+        }
+      ],
+      "collisions": 0,
+      "removedProtectedCopperMm2": 0,
+      "segments": 131,
+      "lengthMm": 86.446288714729,
+      "estimatedSeconds": 39.09551506896993,
+      "diameterMm": 0.15358983848622454,
+      "passes": 1
+    },
+    {
+      "id": "fine-traces",
+      "expectedSourceBoundsMm": [
+        5,
+        5,
+        25,
+        5.6
+      ],
+      "actualSourceBoundsMm": [
+        5,
+        5,
+        25,
+        5.6
+      ],
+      "maxBoundsErrorMm": 0,
+      "holes": [],
+      "collisions": 0,
+      "removedProtectedCopperMm2": 0,
+      "segments": 39,
+      "lengthMm": 102.70605324004237,
+      "estimatedSeconds": 53.51823185637712,
+      "diameterMm": 0.15358983848622454,
+      "passes": 1
+    },
+    {
+      "id": "ground-plane",
+      "expectedSourceBoundsMm": [
+        2,
+        2,
+        28,
+        22
+      ],
+      "actualSourceBoundsMm": [
+        2,
+        2,
+        28,
+        22
+      ],
+      "maxBoundsErrorMm": 0,
+      "holes": [],
+      "collisions": 0,
+      "removedProtectedCopperMm2": 0,
+      "segments": 47,
+      "lengthMm": 207.05386814734166,
+      "estimatedSeconds": 106.32581334710707,
+      "diameterMm": 0.15358983848622454,
+      "passes": 1
+    },
+    {
+      "id": "plated-nonplated",
+      "expectedSourceBoundsMm": [
+        3.5,
+        3.5,
+        16.5,
+        6.5
+      ],
+      "actualSourceBoundsMm": [
+        3.5049,
+        3.5012,
+        16.5,
+        6.4988
+      ],
+      "maxBoundsErrorMm": 0.0049000000000001265,
+      "holes": [
+        {
+          "x": 5,
+          "y": 5,
+          "diameter": 0.8,
+          "plated": true
+        },
+        {
+          "x": 15,
+          "y": 5,
+          "diameter": 0.8,
+          "plated": true
+        },
+        {
+          "x": 5,
+          "y": 15,
+          "diameter": 2,
+          "plated": false
+        },
+        {
+          "x": 15,
+          "y": 15,
+          "diameter": 2,
+          "plated": false
+        }
+      ],
+      "collisions": 0,
+      "removedProtectedCopperMm2": 0,
+      "segments": 133,
+      "lengthMm": 75.8536835722705,
+      "estimatedSeconds": 24.055609743837508,
+      "diameterMm": 0.15358983848622454,
+      "passes": 1
+    },
+    {
+      "id": "complex-shapes",
+      "expectedSourceBoundsMm": [
+        2,
+        2,
+        30,
+        24
+      ],
+      "actualSourceBoundsMm": [
+        2,
+        2,
+        30,
+        24
+      ],
+      "maxBoundsErrorMm": 0,
+      "holes": [],
+      "collisions": 0,
+      "removedProtectedCopperMm2": 0,
+      "segments": 282,
+      "lengthMm": 236.42820651921622,
+      "estimatedSeconds": 85.59678291233983,
+      "diameterMm": 0.15358983848622454,
+      "passes": 1
+    }
+  ]
+}

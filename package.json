@@ -15,9 +15,10 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "report": "node --import tsx scripts/qualify.ts",
-    "qualify": "npm run check && npm test && npm run build && npm run report && npm run test:e2e",
+    "qualify": "npm run check && npm test && npm run build && npm run report && npm run test:e2e && npm run report:p1",
     "fixtures": "python3 scripts/generate-fixtures.py",
-    "licenses": "node scripts/collect-licenses.mjs"
+    "licenses": "node scripts/collect-licenses.mjs",
+    "report:p1": "node --import tsx scripts/p1-report.ts"
   },
   "dependencies": {
     "clipper2-ts": "2.0.1-19",

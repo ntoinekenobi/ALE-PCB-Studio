@@ -1,0 +1,400 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import baseline from "./alp0b-gcode-sha256.json";
+import { fixtures, input } from "../corpus";
+import { calculate, parseDrill } from "../../src/cam/tracemill-adapter";
+import {
+  calculateWorkshop,
+  importLayers,
+  planPasses,
+} from "../../src/cam/workshop-adapter";
+import {
+  detectKind,
+  detectKinds,
+  parseGerberJob,
+} from "../../src/project/detection";
+import {
+  createOperation,
+  newProject,
+  operationFingerprint,
+  seedTools,
+  type Layer,
+} from "../../src/project/model";
+import {
+  decodeProject,
+  encodeProject,
+  validateParams,
+  validateProject,
+  validateTool,
+} from "../../src/project/validation";
+import { simulationPosition } from "../../src/project/simulation";
+import { DEFAULT_TOOL } from "../../src/cam/contracts";
+const read = (name: string) =>
+  readFileSync(
+    new URL(`../../public/fixtures/p1/${name}`, import.meta.url),
+    "utf8",
+  );
+function project() {
+  const p = newProject();
+  p.layers = [
+    "demo-F_Cu.gbr",
+    "demo-B_Cu.gbr",
+    "demo-Edge_Cuts.gbr",
+    "demo-PTH.drl",
+  ].map((name, i) => {
+    const f = { name, text: read(name) };
+    return { ...f, id: String(i), kind: detectKind(f), visible: true };
+  });
+  const op = createOperation(p.layers[0], p.tools);
+  p.operations = [op];
+  p.selectedOperation = op.id;
+  return p;
+}
+
+describe("Préservation du jalon ALP-0B", () => {
+  for (const fixture of fixtures)
+    it(`G-Code identique au tag : ${fixture.id}`, () => {
+      const output = calculate({ ...input(fixture), tool: DEFAULT_TOOL }).gcode;
+      expect(createHash("sha256").update(output).digest("hex")).toBe(
+        baseline[fixture.id as keyof typeof baseline],
+      );
+    });
+  it("versions de dépendances toutes épinglées", () => {
+    const p = JSON.parse(readFileSync("package.json", "utf8"));
+    for (const v of Object.values({ ...p.dependencies, ...p.devDependencies }))
+      expect(v).toMatch(/^\d+\.\d+\.\d+(?:-\d+)?$/);
+  });
+});
+describe("Import commun et repères P1", () => {
+  it("quatre couches alignées sans déplacement, rotation ou miroir", () => {
+    const p = project(),
+      r = importLayers(p.layers);
+    expect(r.issues).toEqual([]);
+    expect(r.layers.map((l) => l.kind)).toEqual([
+      "top",
+      "bottom",
+      "outline",
+      "drill",
+    ]);
+    expect(r.geometry[0].bounds).toEqual({
+      minX: 4,
+      minY: 4,
+      maxX: 16,
+      maxY: 16,
+    });
+    expect(r.geometry[1].copper).toEqual(r.geometry[0].copper);
+    expect(r.geometry[2].bounds).toEqual({
+      minX: 2,
+      minY: 2,
+      maxX: 18,
+      maxY: 18,
+    });
+    expect(r.geometry[3].drills.map((h) => [h.x, h.y])).toEqual([
+      [5, 5],
+      [15, 5],
+      [5, 15],
+      [15, 15],
+    ]);
+    expect(r.geometry[2].warnings).toEqual([]);
+  });
+  it("métadonnées X2, noms KiCad et fichiers ambigus", () => {
+    expect(
+      detectKind({
+        name: "anonyme.gbr",
+        text: "%TF.FileFunction,Copper,L1,Top*%",
+      }),
+    ).toBe("top");
+    expect(
+      detectKind({
+        name: "anonyme.gbr",
+        text: "%TF.FileFunction,Copper,L2,Bot*%",
+      }),
+    ).toBe("bottom");
+    expect(
+      detectKind({
+        name: "anonyme.gbr",
+        text: "%TF.FileFunction,Profile,NP*%",
+      }),
+    ).toBe("outline");
+    expect(
+      detectKind({ name: "anonyme.gbr", text: read("demo-F_Cu.gbr") }),
+    ).toBe("unknown");
+    expect(
+      detectKind({
+        name: "conflict-F_Cu.gbr",
+        text: "%TF.FileFunction,Copper,L2,Bot*%",
+      }),
+    ).toBe("unknown");
+  });
+  it("accepte le format Excellon décimal recommandé par KiCad sans FILE_FORMAT", () => {
+    const parsed = parseDrill({
+      name: "Percages_CNC.drl",
+      text: [
+        "M48",
+        ";TYPE=PLATED",
+        "METRIC",
+        "T1C0.800",
+        "%",
+        "G90",
+        "T1",
+        "X5.000Y5.000",
+        "X15.250Y-5.500",
+        "M30",
+      ].join("\n"),
+    });
+    expect(parsed.drills?.holes.map(({ x, y }) => [x, y])).toEqual([
+      [5, 5],
+      [15.25, -5.5],
+    ]);
+  });
+  it("refuse toujours des coordonnées Excellon entières sans format", () => {
+    expect(() =>
+      parseDrill({
+        name: "ambigu.drl",
+        text: "M48\nMETRIC\nT1C0.8\n%\nT1\nX5000Y5000\nM30",
+      }),
+    ).toThrow(/format de coordonnées/);
+  });
+  it("lit un Gerber Job KiCad et classe les noms personnalisés", () => {
+    const copper = {
+        name: "Cuivre_CNC.gbr",
+        text: read("demo-F_Cu.gbr"),
+      },
+      outline = {
+        name: "Contour_CNC.gbr",
+        text: read("demo-Edge_Cuts.gbr"),
+      },
+      job = {
+        name: "CAM_MIROIR-job.gbrjob",
+        text: JSON.stringify({
+          Header: { GenerationSoftware: { Vendor: "KiCad" } },
+          FilesAttributes: [
+            {
+              Path: "Cuivre_CNC.gbr",
+              FileFunction: "Copper,L1,Top",
+              FilePolarity: "Positive",
+            },
+            {
+              Path: "Contour_CNC.gbr",
+              FileFunction: "Profile,NP",
+              FilePolarity: "Positive",
+            },
+          ],
+        }),
+      };
+    expect(parseGerberJob(job).map(({ path, kind }) => [path, kind])).toEqual([
+      ["Cuivre_CNC.gbr", "top"],
+      ["Contour_CNC.gbr", "outline"],
+    ]);
+    expect([...detectKinds([copper, outline, job]).values()]).toEqual([
+      "top",
+      "outline",
+      "job",
+    ]);
+    const layers: Layer[] = [copper, outline, job].map((file, index) => ({
+      ...file,
+      id: String(index),
+      kind: detectKinds([copper, outline, job]).get(file.name)!,
+      visible: true,
+    }));
+    const imported = importLayers(layers);
+    expect(imported.issues).toEqual([]);
+    expect(imported.geometry[2].warnings[0]).toMatch(/2 fichier/);
+    expect(imported.geometry[2].units).toBeNull();
+  });
+  it("signale un Gerber Job mal formé sans masquer les autres couches", () => {
+    const p = project();
+    const job: Layer = {
+      id: "job",
+      name: "invalide.gbrjob",
+      text: "{}",
+      kind: "job",
+      visible: true,
+    };
+    const imported = importLayers([p.layers[0], job]);
+    expect(imported.geometry).toHaveLength(1);
+    expect(imported.issues[0]).toMatchObject({ file: "invalide.gbrjob" });
+  });
+  it("fichier non pris en charge signalé sans masquer les fichiers valides", () => {
+    const p = project();
+    const bad: Layer = {
+      id: "bad",
+      name: "pcb.kicad_pcb",
+      text: "(kicad_pcb)",
+      kind: "unknown",
+      visible: true,
+    };
+    const r = importLayers([...p.layers, bad]);
+    expect(r.geometry).toHaveLength(4);
+    expect(r.issues).toHaveLength(1);
+    expect(r.issues[0].file).toBe(bad.name);
+  });
+  it("contour ouvert signalé", () => {
+    const p = project();
+    const l = p.layers[2];
+    l.text = l.text.replace("X2000000Y2000000D01*", "");
+    expect(importLayers([l]).geometry[0].warnings.join(" ")).toMatch(
+      /Contour ouvert/,
+    );
+  });
+});
+describe("Adaptation CAM P1", () => {
+  it("parcours dans le repère source, cuivre intact et estimation indépendante des avances", () => {
+    const p = project(),
+      r = calculateWorkshop(p, p.selectedOperation);
+    expect(r.cam.board.bounds.minX).toBe(4);
+    expect(r.cam.board.drills[0].x).toBe(5);
+    expect(r.cam.exportAllowed).toBe(true);
+    expect(r.cam.clearance.collisions).toBe(0);
+    expect(r.removedArea).toBeCloseTo(0, 6);
+    expect(r.swept.length).toBeGreaterThan(0);
+    expect(r.length).toBeGreaterThan(0);
+    expect(r.estimatedSeconds).toBeGreaterThan(0);
+    const legacy = calculate({ ...input(fixtures[0]), tool: DEFAULT_TOOL });
+    expect(r.cam.analysis.segments.length).toBe(
+      legacy.analysis.segments.length,
+    );
+    r.cam.analysis.segments.forEach((s, i) => {
+      expect(s.to.x).toBeCloseTo(legacy.analysis.segments[i].to.x - 1, 4);
+      expect(s.to.y).toBeCloseTo(legacy.analysis.segments[i].to.y - 1, 4);
+    });
+  });
+  it("coordonnées négatives conservées", () => {
+    const p = project();
+    p.layers = [
+      {
+        id: "negative",
+        name: "negative-F_Cu.gbr",
+        kind: "top",
+        visible: true,
+        text: "%FSLAX46Y46*%\n%MOMM*%\n%ADD10R,2X2*%\nD10*\nX-10000000Y-20000000D03*\nM02*",
+      },
+    ];
+    p.operations[0].layerId = "negative";
+    const r = calculateWorkshop(p, p.selectedOperation);
+    expect(r.cam.board.bounds).toEqual({
+      minX: -11,
+      minY: -21,
+      maxX: -9,
+      maxY: -19,
+    });
+    expect(r.cam.exportAllowed).toBe(true);
+    expect(r.cam.analysis.segments.every((s) => s.to.x < 0 && s.to.y < 0)).toBe(
+      true,
+    );
+  });
+  it("avances, plongée, broche et Z sûr appliqués au G-Code", () => {
+    const p = project();
+    p.operations[0].params = {
+      ...p.operations[0].params,
+      feedXY: 150,
+      feedZ: 40,
+      spindle: 9000,
+      safeZ: 3,
+    };
+    const r = calculateWorkshop(p, p.selectedOperation);
+    expect(r.cam.gcode).toContain("S9000");
+    expect(r.cam.gcode).toContain("F150");
+    expect(r.cam.gcode).toContain("F40");
+    expect(r.cam.analysis.maxZ).toBe(3);
+    expect(
+      r.cam.analysis.segments
+        .filter((s) => !s.rapid)
+        .every((s) => s.feed === 150 || s.feed === 40),
+    ).toBe(true);
+  });
+  it("largeur demandée traduite en passes, sans clamp silencieux", () => {
+    expect(planPasses(0.2, 1, 0.4)).toBe(3);
+    expect(() => planPasses(0.2, 1, 2)).toThrow(/quatre passes/);
+    const p = project();
+    p.operations[0].params.width = 0.3;
+    const r = calculateWorkshop(p, p.selectedOperation);
+    expect(r.passes).toBe(3);
+    expect(r.isolationWidth).toBeGreaterThanOrEqual(0.3);
+    expect(r.cam.exportAllowed).toBe(true);
+  });
+  it("refuse outils et faces non qualifiés ainsi que couches ambiguës", () => {
+    const p = project();
+    p.operations[0].toolId = "endmill1";
+    expect(() => calculateWorkshop(p, p.selectedOperation)).toThrow(/pointe V/);
+    p.operations[0].toolId = "v30";
+    p.operations[0].layerId = "1";
+    expect(() => calculateWorkshop(p, p.selectedOperation)).toThrow(
+      /supérieur/,
+    );
+    p.operations[0].layerId = "0";
+    p.layers[1].kind = "unknown";
+    expect(() => calculateWorkshop(p, p.selectedOperation)).toThrow(/ambigu/);
+  });
+  it("paramètres hors domaine refusés", () => {
+    const p = project();
+    p.operations[0].params.feedZ = 101;
+    expect(() => calculateWorkshop(p, p.selectedOperation)).toThrow(
+      /hors domaine/,
+    );
+    expect(() =>
+      validateParams({ ...p.operations[0].params, depth: NaN }),
+    ).toThrow();
+    expect(() =>
+      validateParams({ ...p.operations[0].params, passes: 1.5 }),
+    ).toThrow();
+  });
+  it("invalidations des données CAM sans invalidation de visibilité", () => {
+    const p = project(),
+      op = p.operations[0],
+      first = operationFingerprint(p, op);
+    p.display.grid = false;
+    p.layers[0].visible = false;
+    expect(operationFingerprint(p, op)).toBe(first);
+    op.params.depth = 0.12;
+    expect(operationFingerprint(p, op)).not.toBe(first);
+    const second = operationFingerprint(p, op);
+    p.layers[0].text += "\n";
+    expect(operationFingerprint(p, op)).not.toBe(second);
+    const third = operationFingerprint(p, op);
+    p.tools[2].angle = 45;
+    expect(operationFingerprint(p, op)).not.toBe(third);
+  });
+  it("position simulée aux bornes et durée limitée au modèle logiciel", () => {
+    const p = project(),
+      r = calculateWorkshop(p, p.selectedOperation);
+    const first = r.cam.analysis.segments[0],
+      last = r.cam.analysis.segments.at(-1)!;
+    expect(simulationPosition(r, 0)).toMatchObject(first.from);
+    expect(simulationPosition(r, 1)).toMatchObject(last.to);
+  });
+});
+describe("Projets et outils portables", () => {
+  it("aller-retour intégral sans trajectoires persistées", () => {
+    const p = project();
+    p.display.leftWidth = 350;
+    p.display.rapids = true;
+    p.operations[0].params.depth = 0.12;
+    const decoded = decodeProject(encodeProject(p));
+    expect(decoded).toEqual(p);
+    expect(encodeProject(p)).not.toContain("gcode");
+  });
+  it("refuse versions futures, références rompues, doublons et données non finies", () => {
+    const p = project();
+    expect(() => decodeProject(JSON.stringify({ ...p, version: 2 }))).toThrow(
+      /version/,
+    );
+    expect(() =>
+      validateProject({ ...p, layers: [p.layers[0], p.layers[0]] }),
+    ).toThrow(/dupliqués/);
+    expect(() => validateProject({ ...p, tools: [] })).toThrow(/absent/);
+    expect(() =>
+      validateProject({ ...p, display: { ...p.display, speed: Infinity } }),
+    ).toThrow(/hors domaine/);
+  });
+  it("bibliothèque indicative et validation des outils", () => {
+    const tools = seedTools();
+    expect(tools.filter((t) => t.kind === "vbit").map((t) => t.angle)).toEqual([
+      15, 20, 30, 60, 90,
+    ]);
+    expect(tools.every((t) => t.example)).toBe(true);
+    tools.forEach((t) => expect(validateTool(t)).toEqual(t));
+    expect(() => validateTool({ ...tools[0], tipDiameter: -1 })).toThrow();
+  });
+});

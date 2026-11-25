@@ -1,0 +1,428 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CopperPolygon, Point } from "../cam/contracts";
+import type {
+  DisplayPrefs,
+  Layer,
+  LayerGeometry,
+  WorkshopResult,
+} from "../project/model";
+import { simulationPosition } from "../project/simulation";
+import { t } from "../i18n/fr";
+
+interface Props {
+  layers: Layer[];
+  geometry: LayerGeometry[];
+  result: WorkshopResult | null;
+  progress: number;
+  display: DisplayPrefs;
+  setDisplay: (key: keyof DisplayPrefs, value: boolean) => void;
+}
+const colors = {
+  top: "#ce985e",
+  bottom: "#6e9acb",
+  outline: "#e7e8db",
+  drill: "#b4d2e0",
+  job: "#77c9b5",
+  unknown: "#d589b3",
+};
+export function BoardStage({
+  layers,
+  geometry,
+  result,
+  progress,
+  display,
+  setDisplay,
+}: Props) {
+  const host = useRef<HTMLDivElement>(null),
+    canvas = useRef<HTMLCanvasElement>(null);
+  const [size, setSize] = useState({ w: 700, h: 540 }),
+    [camera, setCamera] = useState({ x: 10, y: 10, scale: 15 });
+  const [cursor, setCursor] = useState<Point | null>(null),
+    [measure, setMeasure] = useState(false),
+    [points, setPoints] = useState<Point[]>([]);
+  const drag = useRef<{ x: number; y: number; camera: typeof camera } | null>(
+    null,
+  );
+  const bounds = useMemo(() => {
+    const visual = geometry.filter(
+      (g) => layers.find((l) => l.id === g.id)?.kind !== "job",
+    );
+    const eligible = visual.filter(
+      (g) => layers.find((l) => l.id === g.id)?.kind === "outline",
+    );
+    const list = eligible.length ? eligible : visual;
+    return list.length
+      ? {
+          minX: Math.min(...list.map((g) => g.bounds.minX)),
+          maxX: Math.max(...list.map((g) => g.bounds.maxX)),
+          minY: Math.min(...list.map((g) => g.bounds.minY)),
+          maxY: Math.max(...list.map((g) => g.bounds.maxY)),
+        }
+      : null;
+  }, [geometry, layers]);
+  const fit = () => {
+    const visual = geometry.filter(
+      (g) => layers.find((l) => l.id === g.id)?.kind !== "job",
+    );
+    if (!visual.length) {
+      setCamera({ x: 10, y: 10, scale: 15 });
+      return;
+    }
+    const x0 = Math.min(...visual.map((g) => g.bounds.minX)),
+      x1 = Math.max(...visual.map((g) => g.bounds.maxX)),
+      y0 = Math.min(...visual.map((g) => g.bounds.minY)),
+      y1 = Math.max(...visual.map((g) => g.bounds.maxY));
+    setCamera({
+      x: (x0 + x1) / 2,
+      y: (y0 + y1) / 2,
+      scale: Math.max(
+        0.05,
+        Math.min(
+          (size.w - 120) / (x1 - x0 + 3),
+          (size.h - 120) / (y1 - y0 + 3),
+        ),
+      ),
+    });
+  };
+  useEffect(() => {
+    const o = new ResizeObserver(([e]) =>
+      setSize({ w: e.contentRect.width, h: e.contentRect.height }),
+    );
+    o.observe(host.current!);
+    return () => o.disconnect();
+  }, []);
+  useEffect(() => {
+    fit();
+    setPoints([]);
+  }, [geometry]); // visibility and calculations never move the camera
+  useEffect(() => {
+    const el = host.current!;
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect(),
+        px = e.clientX - r.left - size.w / 2,
+        py = e.clientY - r.top - size.h / 2;
+      setCamera((c) => {
+        const scale = Math.max(
+          0.1,
+          Math.min(2000, c.scale * Math.exp(-e.deltaY * 0.0015)),
+        );
+        return {
+          x: c.x + px / c.scale - px / scale,
+          y: c.y - py / c.scale + py / scale,
+          scale,
+        };
+      });
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, [size]);
+  const sx = (x: number) => size.w / 2 + (x - camera.x) * camera.scale,
+    sy = (y: number) => size.h / 2 - (y - camera.y) * camera.scale;
+  const fromEvent = (e: { clientX: number; clientY: number }): Point => {
+    const r = host.current!.getBoundingClientRect();
+    return {
+      x: camera.x + (e.clientX - r.left - size.w / 2) / camera.scale,
+      y: camera.y - (e.clientY - r.top - size.h / 2) / camera.scale,
+    };
+  };
+  const target = 60 / camera.scale,
+    power = 10 ** Math.floor(Math.log10(target)),
+    step = [1, 2, 5, 10].map((n) => n * power).find((n) => n >= target)!;
+  const x0 = camera.x - size.w / 2 / camera.scale,
+    y0 = camera.y - size.h / 2 / camera.scale;
+  const xs = Array.from(
+    { length: Math.min(100, Math.ceil(size.w / camera.scale / step) + 1) },
+    (_, i) => Math.ceil(x0 / step) * step + i * step,
+  );
+  const ys = Array.from(
+    { length: Math.min(100, Math.ceil(size.h / camera.scale / step) + 1) },
+    (_, i) => Math.ceil(y0 / step) * step + i * step,
+  );
+  useEffect(() => {
+    const el = canvas.current!,
+      ctx = el.getContext("2d")!,
+      ratio = window.devicePixelRatio || 1;
+    el.width = Math.round(size.w * ratio);
+    el.height = Math.round(size.h * ratio);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, size.w, size.h);
+    if (display.grid) {
+      ctx.strokeStyle = "#22323a";
+      ctx.lineWidth = 1;
+      for (const x of xs) {
+        ctx.beginPath();
+        ctx.moveTo(sx(x), 0);
+        ctx.lineTo(sx(x), size.h);
+        ctx.stroke();
+      }
+      for (const y of ys) {
+        ctx.beginPath();
+        ctx.moveTo(0, sy(y));
+        ctx.lineTo(size.w, sy(y));
+        ctx.stroke();
+      }
+    }
+    ctx.save();
+    ctx.translate(size.w / 2, size.h / 2);
+    ctx.scale(camera.scale, -camera.scale);
+    ctx.translate(-camera.x, -camera.y);
+    const drawSet = (polys: CopperPolygon[], color: string, alpha = 1) => {
+      ctx.fillStyle = color;
+      ctx.globalAlpha = alpha;
+      for (const poly of polys) {
+        const p = new Path2D();
+        for (const ring of [poly.outer, ...poly.holes]) {
+          ring.forEach((v, i) => (i ? p.lineTo(v.x, v.y) : p.moveTo(v.x, v.y)));
+          p.closePath();
+        }
+        ctx.fill(p, "evenodd");
+      }
+      ctx.globalAlpha = 1;
+    };
+    const ordered = [...layers].sort(
+      (a, b) => (a.kind === "bottom" ? -1 : 0) - (b.kind === "bottom" ? -1 : 0),
+    );
+    for (const l of ordered) {
+      if (!l.visible) continue;
+      const g = geometry.find((g) => g.id === l.id);
+      if (!g) continue;
+      if (l.kind === "outline") {
+        ctx.strokeStyle = colors.outline;
+        ctx.lineWidth = 1.5 / camera.scale;
+        ctx.setLineDash([5 / camera.scale, 3 / camera.scale]);
+        for (const path of g.strokes) {
+          ctx.beginPath();
+          path.forEach((v, i) =>
+            i ? ctx.lineTo(v.x, v.y) : ctx.moveTo(v.x, v.y),
+          );
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+      } else if (l.kind === "drill") {
+        for (const h of g.drills) {
+          ctx.beginPath();
+          ctx.arc(h.x, h.y, h.diameter / 2, 0, Math.PI * 2);
+          ctx.fillStyle = "#0c161d";
+          ctx.fill();
+          ctx.lineWidth = 1 / camera.scale;
+          ctx.strokeStyle = h.plated ? "#f9deaf" : "#a5cbe4";
+          ctx.stroke();
+        }
+      } else {
+        const active = result?.cam.board.name === l.name;
+        drawSet(
+          display.compare && active ? result.preserved : g.copper,
+          colors[l.kind],
+          l.kind === "bottom" ? 0.65 : 1,
+        );
+      }
+    }
+    if (result) {
+      if (display.swept) drawSet(result.swept, "#4de0c0", 0.35);
+      if (display.paths) {
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        for (const s of result.cam.analysis.segments) {
+          if (s.rapid && !display.rapids) continue;
+          ctx.strokeStyle = s.rapid ? "#7c8eaa" : "#57e0c8";
+          ctx.lineWidth = (s.rapid ? 1 : 1.2) / camera.scale;
+          ctx.setLineDash(s.rapid ? [4 / camera.scale, 4 / camera.scale] : []);
+          ctx.beginPath();
+          ctx.moveTo(s.from.x, s.from.y);
+          ctx.lineTo(s.to.x, s.to.y);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+      }
+      for (const p of result.cam.problems) {
+        ctx.lineWidth = 2 / camera.scale;
+        ctx.strokeStyle = "#ff727d";
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 6 / camera.scale, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }, [layers, geometry, result, display, camera, size]);
+  const toolPoint = result ? simulationPosition(result, progress) : null;
+  const end = points.length === 1 ? cursor : points[1],
+    distance =
+      points[0] && end
+        ? Math.hypot(points[0].x - end.x, points[0].y - end.y)
+        : null;
+  const tickFormat = (v: number) =>
+    Math.abs(v) < 1e-8 ? "0" : Number(v.toFixed(3)).toString();
+  return (
+    <section className="stage-shell">
+      <div className="view-toolbar">
+        <div className="segmented">
+          <button onClick={fit}>{t("fit")}</button>
+          <button
+            aria-pressed={measure}
+            className={measure ? "active" : ""}
+            onClick={() => {
+              setMeasure(!measure);
+              setPoints([]);
+            }}
+          >
+            {t("measure")}
+          </button>
+        </div>
+        <span data-testid="board-dimensions">
+          {bounds
+            ? `${(bounds.maxX - bounds.minX).toFixed(3)} × ${(bounds.maxY - bounds.minY).toFixed(3)} mm`
+            : "—"}
+        </span>
+      </div>
+      <div
+        className={`pcb-stage ${measure ? "measuring" : ""}`}
+        ref={host}
+        tabIndex={0}
+        aria-label="Vue du PCB"
+        data-testid="pcb-stage"
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            setPoints([]);
+            setMeasure(false);
+          }
+        }}
+        onPointerDown={(e) => {
+          if (e.button !== 0 && e.button !== 1) return;
+          if (measure && !e.shiftKey && e.button === 0) {
+            const p = fromEvent(e);
+            setPoints((v) => (v.length >= 2 ? [p] : [...v, p]));
+            return;
+          }
+          drag.current = { x: e.clientX, y: e.clientY, camera };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          setCursor(fromEvent(e));
+          const d = drag.current;
+          if (d)
+            setCamera({
+              ...d.camera,
+              x: d.camera.x - (e.clientX - d.x) / d.camera.scale,
+              y: d.camera.y + (e.clientY - d.y) / d.camera.scale,
+            });
+        }}
+        onPointerUp={(e) => {
+          drag.current = null;
+          if (e.currentTarget.hasPointerCapture(e.pointerId))
+            e.currentTarget.releasePointerCapture(e.pointerId);
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+        }}
+        onPointerLeave={() => {
+          if (!drag.current) setCursor(null);
+        }}
+      >
+        <canvas
+          ref={canvas}
+          aria-label="Cuivre, perçages, contours et trajectoires en coordonnées source"
+          role="img"
+        />
+        <svg
+          className="stage-overlay"
+          width={size.w}
+          height={size.h}
+          aria-hidden="true"
+        >
+          <rect width={size.w} height="23" fill="#17232c" />
+          <rect width="38" height={size.h} fill="#17232c" />
+          {xs.map((x) => (
+            <g key={x}>
+              <path d={`M${sx(x)} 18v5`} stroke="#7a8c98" />
+              <text x={sx(x) + 3} y="14">
+                {tickFormat(x)}
+              </text>
+            </g>
+          ))}
+          {ys.map((y) => (
+            <g key={y}>
+              <path d={`M33 ${sy(y)}h5`} stroke="#7a8c98" />
+              <text x="4" y={sy(y) - 4}>
+                {tickFormat(y)}
+              </text>
+            </g>
+          ))}
+          <rect width="38" height="23" fill="#17232c" />
+          <text x="5" y="14">
+            mm
+          </text>
+          <path
+            d={`M${sx(0) - 12} ${sy(0)}h32 M${sx(0)} ${sy(0) + 12}v-32`}
+            stroke="#c8dbe1"
+          />
+          <text x={sx(0) + 22} y={sy(0) + 12}>
+            O · 0,0
+          </text>
+          {toolPoint && (
+            <g transform={`translate(${sx(toolPoint.x)},${sy(toolPoint.y)})`}>
+              <circle
+                r={Math.max(5, (result!.cam.diameter * camera.scale) / 2)}
+                fill="#ffffff44"
+                stroke="white"
+              />
+              <path d="M-10 0h20 M0-10v20" stroke="white" />
+            </g>
+          )}
+          {points[0] && end && (
+            <g>
+              <path
+                d={`M${sx(points[0].x)} ${sy(points[0].y)}L${sx(end.x)} ${sy(end.y)}`}
+                stroke="#ffdc7a"
+                strokeWidth="2"
+              />
+              <circle
+                cx={sx(points[0].x)}
+                cy={sy(points[0].y)}
+                r="4"
+                fill="#ffdc7a"
+              />
+              <circle cx={sx(end.x)} cy={sy(end.y)} r="4" fill="#ffdc7a" />
+            </g>
+          )}
+        </svg>
+        {!geometry.length && (
+          <div className="empty-stage">
+            <span className="crosshair">＋</span>
+            <h2>{t("empty")}</h2>
+            <p>{t("emptyHelp")}</p>
+          </div>
+        )}
+        {distance !== null && (
+          <output className="measurement" data-testid="measurement">
+            Distance : {distance.toFixed(3)} mm
+            {points.length === 1 ? " · choisissez le second point" : ""}
+          </output>
+        )}
+        <span className="zoom-label" data-testid="zoom-scale">
+          {camera.scale.toFixed(1)} px/mm
+        </span>
+      </div>
+      <div className="view-options">
+        {(["grid", "paths", "rapids", "swept", "compare"] as const).map((k) => (
+          <label key={k}>
+            <input
+              type="checkbox"
+              checked={display[k]}
+              onChange={(e) => setDisplay(k, e.target.checked)}
+            />
+            {t(k)}
+          </label>
+        ))}
+      </div>
+      <div className="view-status">
+        <span data-testid="cursor">
+          {cursor
+            ? `X ${cursor.x.toFixed(3)}  Y ${cursor.y.toFixed(3)} mm`
+            : "X —  Y —"}
+        </span>
+        <span>{t("sourceFrame")}</span>
+      </div>
+    </section>
+  );
+}

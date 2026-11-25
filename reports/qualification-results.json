@@ -1,6 +1,6 @@
 {
   "date": "2026-11-24",
-  "executedAt": "2026-11-24T19:56:46.823Z",
+  "executedAt": "2026-11-25T08:07:29.706Z",
   "phase": "ALP-0B",
   "hardwareValidated": false,
   "environment": {
@@ -40,7 +40,7 @@
       "effectiveDiameterMm": 0.15358983848622454,
       "minZ": -0.1,
       "maxZ": 5,
-      "elapsedMs": 8.518250000000023
+      "elapsedMs": 9.362124999999992
     },
     {
       "id": "fine-traces",
@@ -70,7 +70,7 @@
       "effectiveDiameterMm": 0.15358983848622454,
       "minZ": -0.1,
       "maxZ": 5,
-      "elapsedMs": 0.7472910000000184
+      "elapsedMs": 0.8341249999999718
     },
     {
       "id": "ground-plane",
@@ -100,7 +100,7 @@
       "effectiveDiameterMm": 0.15358983848622454,
       "minZ": -0.1,
       "maxZ": 5,
-      "elapsedMs": 0.9405840000000012
+      "elapsedMs": 1.051499999999976
     },
     {
       "id": "plated-nonplated",
@@ -130,7 +130,7 @@
       "effectiveDiameterMm": 0.15358983848622454,
       "minZ": -0.1,
       "maxZ": 5,
-      "elapsedMs": 4.304458000000011
+      "elapsedMs": 4.44662500000004
     },
     {
       "id": "complex-shapes",
@@ -160,7 +160,7 @@
       "effectiveDiameterMm": 0.15358983848622454,
       "minZ": -0.1,
       "maxZ": 5,
-      "elapsedMs": 8.455040999999994
+      "elapsedMs": 7.1518330000000105
     }
   ],
   "benchmark": {
@@ -172,22 +172,22 @@
     "runs": 5,
     "includes": "parse + isolation + post + independent full-radius segment checks",
     "totalMs": [
-      1343.434459,
-      1296.855,
-      1300.4311669999997,
-      1311.3397089999999,
-      1300.967458
+      1360.861792,
+      1319.829459,
+      1315.7029580000008,
+      1316.454041,
+      1320.9023749999997
     ],
-    "medianTotalMs": 1300.967458,
+    "medianTotalMs": 1319.829459,
     "unionOffsetMs": [
-      5.977915999999823,
-      5.882040999999845,
-      6.175208999999995,
-      5.7137919999995574,
-      5.555707999999868
+      6.5412499999997635,
+      5.928332999999839,
+      6.702458000000661,
+      5.813083999999435,
+      5.757583000000523
     ],
-    "medianUnionOffsetMs": 5.882040999999845,
-    "heapUsedBytes": 103415736
+    "medianUnionOffsetMs": 5.928332999999839,
+    "heapUsedBytes": 100460096
   },
   "syntheticHeight": {
     "checked": 248,

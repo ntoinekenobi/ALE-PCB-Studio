@@ -349,19 +349,21 @@ export class GrblSession {
       const results: ProbeResult[] = [];
       const pass = async (feed: number) => {
         this.lastProbe = null; this.state = "Probe";
+        await this.lineAndWaitOk("G91");
         await this.lineAndWaitOk(`G38.2 Z-${request.maxTravel.toFixed(3)} F${feed.toFixed(0)}`, 30_000);
         const result = this.lastProbe as ProbeResult | null;
         if (!result?.success) throw new Error("Palpage sans contact — origine Z inchangée");
         results.push({ ...result });
-        await this.lineAndWaitOk("G91"); await this.lineAndWaitOk(`G0 Z${request.retractHeight.toFixed(3)}`, 10_000); await this.lineAndWaitOk("G90");
+        await this.lineAndWaitOk(`G0 Z${request.retractHeight.toFixed(3)}`, 10_000); await this.lineAndWaitOk("G90");
         this.state = "Idle";
         const inactive = this.waitForResponse((line) => line.startsWith("<"), 2500);
         await this.transport.writeRealtime("?"); await inactive;
         if (this.probeActive) throw new Error("La sonde reste active après remontée — origine Z inchangée");
       };
       await pass(request.searchFeed); if (request.doubleProbe) await pass(request.secondFeed);
-      await this.lineAndWaitOk(`G92 Z${request.plateThickness.toFixed(3)}`); this.positionConfirmed = true;
-      this.record("SYS", `Zéro Z temporaire défini par G92 avec compensation ${request.plateThickness.toFixed(3)} mm`);
+      const retractedWorkZ = request.plateThickness + request.retractHeight;
+      await this.lineAndWaitOk(`G92 Z${retractedWorkZ.toFixed(3)}`); this.positionConfirmed = true;
+      this.record("SYS", `Zéro Z temporaire défini au contact ; position remontée Z${retractedWorkZ.toFixed(3)} mm`);
       this.record("SYS", "Retirer les pinces crocodiles avant toute future utilisation de la broche"); await this.poll();
       return results;
     });
@@ -369,11 +371,11 @@ export class GrblSession {
   async mapSurface(
     points: { x: number; y: number }[],
     request: RealProbeRequest,
-    continuityVerified: boolean,
+    referenceProbeVerified: boolean,
     onProgress?: (completed: number, total: number, measurement: HeightMapMeasurement) => void,
   ): Promise<HeightMapMeasurement[]> {
     this.assertMotionAllowed();
-    if (!continuityVerified) throw new Error("Vérification électrique ouverte/contact/ouverte requise avant cartographie");
+    if (!referenceProbeVerified) throw new Error("Palpage de référence Z0 requis avant cartographie");
     if (!request.spindleStoppedConfirmed) throw new Error("Confirmer que la broche est arrêtée");
     if (request.plateThickness === 0 && !request.directCopperExperimentalConfirmed)
       throw new Error("Confirmer le palpage direct du cuivre");
@@ -418,11 +420,11 @@ export class GrblSession {
         let finalProbe: ProbeResult | null = null;
         const probeOnce = async (feed: number) => {
           this.lastProbe = null; this.state = "Probe";
+          await this.lineAndWaitOk("G91");
           await this.lineAndWaitOk(`G38.2 Z-${request.maxTravel.toFixed(3)} F${feed.toFixed(0)}`, 30_000);
           const result = this.lastProbe as ProbeResult | null;
           if (!result?.success) throw new Error(`Palpage sans contact au point X${point.x} Y${point.y}`);
           finalProbe = { ...result };
-          await this.lineAndWaitOk("G91");
           this.state = "Run";
           await this.lineAndWaitOk(`G0 Z${request.retractHeight.toFixed(3)}`, 10_000);
           await this.waitUntilIdle(15_000);

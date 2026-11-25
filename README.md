@@ -42,7 +42,7 @@ Dans l’espace Machine, choisir **Machine réelle · Web Serial**. Le bouton US
 
 Le palpage simple vérifie firmware GRBL 1.1, état modal `M5`, entrée PROBE, résultat `[PRB:…:1]` et retour inactif après remontée. La plaque applique 0,80 mm ; le cuivre direct applique 0 mm et a été validé matériellement par l’utilisateur.
 
-Le panneau **Auto-Level P5** propose la zone automatique du programme ou un rectangle manuel, les espacements 2,5/5/10 mm, une estimation, les vues 2D/3D et la compensation bilinéaire. Le premier essai préconfiguré est 20 × 20 mm avec 5 mm d’espacement, soit 25 points. Lire [AUTO_LEVEL.md](AUTO_LEVEL.md) avant l’essai : continuité ouverte/contact/ouverte obligatoire, broche arrêtée et pinces retirées avant tout futur usinage.
+Le panneau **Auto-Level P5** propose la zone automatique du programme ou un rectangle manuel, les espacements 2,5/5/10 mm, une estimation, les vues 2D/3D et la compensation bilinéaire. Le premier essai préconfiguré est 20 × 20 mm avec 5 mm d’espacement, soit 25 points. Lire [AUTO_LEVEL.md](AUTO_LEVEL.md) avant l’essai : palpage Z0 contrôlé obligatoire, broche arrêtée et pinces retirées avant tout futur usinage.
 
 ## Projets et outils
 

@@ -39,10 +39,6 @@ async function installSerialMock(page: Page) {
   });
 }
 
-const setProbe = (page: Page, value: boolean) => page.evaluate((active) => {
-  (window as unknown as {__setProbeActive:(value:boolean)=>void}).__setProbeActive(active);
-}, value);
-
 test("P5 affiche directement la grille 20 × 20 mm de 25 points sans assistant P4", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Atelier CNC", exact: true }).click();
@@ -80,13 +76,10 @@ test("P5 cartographie 25 points, affiche 2D/3D et produit un G-Code compensé an
 
   const panel = page.getByRole("region", { name: "Auto-Level P5" });
   await panel.getByText(/Broche arrêtée et zone libre/).click();
-  await setProbe(page, false);
-  await panel.getByRole("button", { name: "1. Sonde ouverte" }).click();
-  await setProbe(page, true);
-  await panel.getByRole("button", { name: "2. Contact outil-cuivre" }).click();
-  await setProbe(page, false);
-  await panel.getByRole("button", { name: "3. Retour inactif" }).click();
-  await expect(panel.getByText("Continuité vérifiée pour cette cartographie", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Lancer la cartographie", exact: true })).toBeDisabled();
+  await panel.getByRole("button", { name: "Palper et définir Z0", exact: true }).click();
+  await expect(panel.getByText("Z0 contrôlé · cartographie autorisée", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: /Sonde ouverte|Contact outil-cuivre|Retour inactif/ })).toHaveCount(0);
   await panel.getByRole("button", { name: "Lancer la cartographie", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Carte réelle enregistrée : 25 points", { timeout: 20_000 });
   await expect(panel.getByText(/Valides 25 · invalides 0/)).toBeVisible();

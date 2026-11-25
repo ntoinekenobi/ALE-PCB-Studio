@@ -13,7 +13,7 @@ P5 est livrée logiciellement pour l’essai physique de cartographie. Codex n�
 - panneau Auto-Level directement intégré à l’atelier ; assistant P4 retiré du parcours normal ;
 - rectangle automatique depuis le programme ou manuel, espacements 2,5/5/10 mm et préréglage 20 × 20 mm / 5 mm / 25 points ;
 - palpage direct cuivre prioritaire et plaque 0,80 mm conservée ;
-- vérification électrique ouverte/contact/ouverte, progression, interruption et remesure d’un point ;
+- palpage Z0 contrôlé sans contact manuel, progression, interruption et remesure d’un point ;
 - carte persistante avec points invalides, statistiques, vues 2D et 3D et amplification visuelle Z ;
 - invalidation sur modification du projet, des origines ou perte de certitude physique ;
 - compensation bilinéaire, segmentation réglable, conservation original/compensé et géométrie de pointe V ;
@@ -24,7 +24,9 @@ P5 est livrée logiciellement pour l’essai physique de cartographie. Codex n�
 
 - aucune commande au branchement ; diagnostic et armement P4 inchangés ;
 - état modal `M5` et entrée PROBE inactive vérifiés avant le premier contact ;
-- grille refusée sans cycle de continuité, avec point interdit, hors brut déclaré ou hors limites de profil connues ;
+- toutes les recherches `G38.2` sont exécutées en `G91` : la recherche maximale est une course relative stricte et non une cible Z absolue ;
+- après remontée, `G92` tient compte du dégagement afin que Z0 reste placé sur le cuivre ou sous la plaque de palpage ;
+- grille refusée sans palpage Z0 de référence, avec point interdit, hors brut déclaré ou hors limites de profil connues ;
 - aucun `G92` pendant la carte ; les origines P4 restent sous contrôle explicite ;
 - arrêt sur échec de contact, erreur, alarme ou perte USB ; aucune reprise automatique ;
 - extrapolation, point manquant, carte invalidée, outil/empreinte différents et déformation supérieure à 2 mm bloqués ;

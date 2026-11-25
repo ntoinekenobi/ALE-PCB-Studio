@@ -180,14 +180,21 @@ describe("P5 acquisition multipoint sur contrôleur virtuel", () => {
     expect(progress).toEqual([1, 2, 3, 4]);
     expect(session.snapshot().log.some((entry) => /G92/.test(entry.text))).toBe(false);
     expect(session.snapshot().log.at(-1)?.text).toMatch(/pinces crocodiles/);
+    const probes = transport.writes.flatMap((line,index)=>line.startsWith("G38.2")?[index]:[]);
+    expect(probes).toHaveLength(4);
+    for(const index of probes){
+      expect(transport.writes[index-1]).toBe("G91");
+      expect(transport.writes[index+1]).toBe("G0 Z2.000");
+      expect(transport.writes[index+2]).toBe("G90");
+    }
   });
 
-  it("bloque la cartographie sans test de continuité ou avec sonde active", async () => {
+  it("bloque la cartographie sans palpage Z0 de référence ou avec sonde active", async () => {
     const transport = new VirtualGrblTransport();
     const session = new GrblSession(transport, cloneAleProfile());
     await session.connect();
     const request = { ...direct, spindleStoppedConfirmed: true, directCopperExperimentalConfirmed: true };
-    await expect(session.mapSurface([{ x: 0, y: 0 }], request, false)).rejects.toThrow(/électrique/);
+    await expect(session.mapSurface([{ x: 0, y: 0 }], request, false)).rejects.toThrow(/référence Z0/);
 
     const activeTransport = new VirtualGrblTransport({ probeAlreadyActive: true });
     const active = new GrblSession(activeTransport, cloneAleProfile());

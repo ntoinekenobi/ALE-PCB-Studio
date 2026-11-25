@@ -182,7 +182,10 @@ describe("P4C palpage Z simple", () => {
     expect(results).toEqual([{ x: 1, y: 2, z: -1.25, success: true }]);
     expect(port.writes).toContain("G38.2 Z-5.000 F40");
     expect(port.writes).toContain("G0 Z1.000");
-    expect(port.writes).toContain("G92 Z0.800");
+    expect(port.writes).toContain("G92 Z1.800");
+    const probeIndex = port.writes.indexOf("G38.2 Z-5.000 F40");
+    expect(port.writes[probeIndex - 1]).toBe("G91");
+    expect(port.writes.slice(probeIndex + 1, probeIndex + 3)).toEqual(["G0 Z1.000", "G90"]);
   });
 
   it("exige une confirmation supplémentaire pour le cuivre direct", async () => {
@@ -205,6 +208,6 @@ describe("P4C palpage Z simple", () => {
     const results = await session.probeZ({ ...request, doubleProbe: true });
     expect(results).toHaveLength(2);
     expect(port.writes.filter((line) => line.startsWith("G38.2"))).toHaveLength(2);
-    expect(port.writes.filter((line) => line === "G92 Z0.800")).toHaveLength(1);
+    expect(port.writes.filter((line) => line === "G92 Z1.800")).toHaveLength(1);
   });
 });

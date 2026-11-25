@@ -82,7 +82,8 @@ test("P4 palpage simple validé reste directement accessible en P5", async ({ pa
   await page.getByRole("button", { name: "Lire l’état PROBE", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("inactive");
   await page.getByRole("button", { name: "Lancer un palpage confirmé", exact: true }).click();
-  await expect(page.getByLabel("Console GRBL réelle")).toContainText("G92 Z0.800");
+  await expect(page.getByLabel("Console GRBL réelle")).toContainText("G91");
+  await expect(page.getByLabel("Console GRBL réelle")).toContainText("G92 Z2.800");
   await expect(page.getByText("Cuivre direct : validé matériellement en P4", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Auto-Level P5" })).toBeVisible();
 });

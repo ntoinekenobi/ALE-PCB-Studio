@@ -6,13 +6,13 @@
 
 1. Lancer l’application avec `npm run dev`, ouvrir un projet contenant un programme d’isolation, puis ouvrir **Atelier CNC** et choisir **Machine réelle · Web Serial**.
 2. Connecter le port USB, exécuter le diagnostic en lecture seule et armer les mouvements après avoir confirmé la zone libre et l’accès à la coupure physique.
-3. Définir les origines XY et Z avant la carte. Toute redéfinition ultérieure invalide la carte.
+3. Définir l’origine XY. Le panneau Auto-Level établit ensuite le Z0 par un palpage contrôlé ; toute redéfinition ultérieure invalide la carte.
 4. Dans **Auto-Level P5**, cliquer **Test 20 × 20 mm · 25 points**. Le rectangle 0–20 mm sur X et Y, espacé de 5 mm, contient bien 5 × 5 points.
 5. Laisser **Cuivre direct · validé** pour le premier essai. Le mode plaque reste disponible et soustrait 0,80 mm par défaut.
-6. Confirmer que la broche est arrêtée. Vérifier ensuite l’entrée PROBE dans l’ordre : sonde ouverte, contact outil-cuivre, puis retour inactif.
-7. Contrôler visuellement tous les points et l’absence de bride dans la grille, puis lancer la cartographie. Une erreur, alarme, déconnexion ou absence de contact arrête le cycle ; il n’existe aucune reprise automatique.
+6. Confirmer que la broche est arrêtée, placer la pointe au-dessus du cuivre à moins de la distance de recherche, puis cliquer **Palper et définir Z0**. Ce cycle vérifie l’entrée inactive, descend en relatif sur une course strictement limitée, exige un résultat `[PRB:…:1]`, remonte et vérifie le retour inactif. Aucun contact manuel outil-cuivre n’est demandé.
+7. Une fois « Z0 contrôlé » affiché, contrôler visuellement tous les points et l’absence de bride dans la grille, puis lancer la cartographie. Une erreur, alarme, déconnexion ou absence de contact arrête le cycle ; il n’existe aucune reprise automatique.
 8. Examiner les 25 valeurs, le minimum et maximum relatifs, l’écart de planéité, puis les vues 2D et 3D. La 3D peut amplifier Z de ×1 à ×100 sans modifier les données.
-9. Un point peut être sélectionné dans la vue 2D et remesuré après une nouvelle vérification électrique ouverte/contact/ouverte.
+9. Un point peut être sélectionné dans la vue 2D et remesuré tant que la référence Z0 contrôlée reste valide.
 10. **Retirer les pinces crocodiles.** Générer ensuite le G-Code compensé, vérifier `Analyse P3 : 0 erreur`, puis exporter séparément l’original et le compensé.
 
 Le test de répétabilité au même point reste directement accessible dans **Palpage Z simple · P4C**. Aucun assistant de mise en service ne doit être suivi.
@@ -53,6 +53,8 @@ Cette valeur ne modélise ni faux-rond, flexion, usure, profondeur réelle, épa
 ## Arrêt et reprise
 
 **Interrompre** envoie un hold logiciel `!`, rejette immédiatement la commande en attente, désarme les mouvements et invalide les références. Ce n’est pas un arrêt d’urgence : utiliser la coupure physique si le mouvement ne s’arrête pas comme attendu. Après tout incident, reconnecter, requalifier les origines et recommencer la carte entière.
+
+Chaque recherche `G38.2` est précédée de `G91` : « Recherche max » est donc exactement la course descendante maximale depuis la position courante, et non une coordonnée Z absolue. Après le contact, la remontée est également relative, puis `G90` est restauré. Le Z0 est placé au niveau du cuivre (ou sous la plaque d’acier selon son épaisseur) ; la position remontée conserve une coordonnée Z positive égale au dégagement plus l’épaisseur éventuelle.
 
 ## Résultat attendu avant validation P5
 

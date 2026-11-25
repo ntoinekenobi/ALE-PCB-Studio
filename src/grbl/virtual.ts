@@ -17,6 +17,7 @@ export interface VirtualGrblFaults {
 
 export class VirtualGrblTransport implements GrblTransport {
   readonly kind = "virtual" as const;
+  readonly writes: string[] = [];
   connected = false;
   state: "Idle" | "Run" | "Hold" | "Alarm" = "Idle";
   mpos = { x: 0, y: 0, z: 0 };
@@ -111,6 +112,7 @@ export class VirtualGrblTransport implements GrblTransport {
     if (!this.connected) throw new Error("Transport virtuel déconnecté");
     const line = raw.trim();
     if (!line) return;
+    this.writes.push(line);
     this.lineCount++;
     if (this.faults.disconnectOnLine === this.lineCount) {
       await this.disconnect("Perte virtuelle injectée pendant le programme");

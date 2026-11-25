@@ -65,7 +65,7 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
     [spacing,setSpacing]=useState(5), [segmentLength,setSegmentLength]=useState(.25),
     [settings,setSettings]=useState<ProbeSettings>({mode:"direct-copper",plateThickness:0,searchFeed:50,maxTravel:5,retractHeight:2,doubleProbe:false,secondFeed:10}),
     [spindleStopped,setSpindleStopped]=useState(false), [directConfirmed,setDirectConfirmed]=useState(true),
-    [continuity,setContinuity]=useState({open:false,contact:false,returned:false}),
+    [referenceKey,setReferenceKey]=useState<string|null>(null),
     [progress,setProgress]=useState({completed:0,total:0,running:false}),
     [live,setLive]=useState<HeightMapMeasurement[]>([]), [selectedPoint,setSelectedPoint]=useState<string|null>(null),
     [amplification,setAmplification]=useState(10), [compensation,setCompensation]=useState<CompensationResult|null>(null),
@@ -97,9 +97,19 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
     area.minX>=manufacturing.stockOriginX&&area.maxX<=manufacturing.stockOriginX+manufacturing.stockWidth&&
     area.minY>=manufacturing.stockOriginY&&area.maxY<=manufacturing.stockOriginY+manufacturing.stockHeight
   );
-  const continuityReady=continuity.open&&continuity.contact&&continuity.returned;
-  const checkProbe=async(expected:boolean,field:keyof typeof continuity)=>{
-    try{setError("");if(!session)throw new Error("Session GRBL absente");const active=await session.testProbeContact();if(active!==expected)throw new Error(expected?"Contact électrique non détecté":"Entrée PROBE encore active");setContinuity(value=>({...value,[field]:true}));onMessage(expected?"Contact électrique détecté.":"Entrée PROBE inactive confirmée.") }catch(caught){setError(caught instanceof Error?caught.message:String(caught))}
+  const currentReferenceKey=JSON.stringify(settings);
+  const referenceReady=referenceKey===currentReferenceKey&&snapshot.connected&&snapshot.realMotionArmed&&snapshot.positionConfirmed;
+  useEffect(()=>{if(!snapshot.connected||!snapshot.realMotionArmed||["Alarm","Error","Interrupted","Disconnected"].includes(snapshot.state))setReferenceKey(null)},[snapshot.connected,snapshot.realMotionArmed,snapshot.state]);
+  const prepareReference=async()=>{
+    try{
+      setError("");
+      if(!session)throw new Error("Session GRBL absente");
+      if(!snapshot.realMotionArmed)throw new Error("Armer les mouvements réels avant le palpage Z0");
+      await session.probeZ({...settings,spindleStoppedConfirmed:spindleStopped,directCopperExperimentalConfirmed:directConfirmed});
+      setReferenceKey(currentReferenceKey);
+      if(autoLevel.map)onChange({map:invalidateHeightMap(autoLevel.map,"Nouveau palpage Z0 : ancienne carte invalidée"),compensatedPrograms:[]});
+      onMessage("Palpage Z0 contrôlé réussi. La cartographie peut être lancée sans contact manuel.");
+    }catch(caught){setReferenceKey(null);setError(caught instanceof Error?caught.message:String(caught))}
   };
   const buildMap=(measurements:HeightMapMeasurement[],reason:string|null):HeightMap=>{
     if(!plan)throw new Error("Plan de palpage invalide");const measured=new Map(measurements.map(item=>[key(item.x,item.y),item.surfaceWorkZ]));
@@ -117,13 +127,13 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
     if(!snapshot.realMotionArmed){setError("Armer les mouvements réels avant la cartographie");return}
     const measured:HeightMapMeasurement[]=[];setProgress({completed:0,total:plan.measurableCount,running:true});
     try{
-      const result=await session.mapSurface(plan.points.map(point=>({x:point.x,y:point.y})),{...settings,spindleStoppedConfirmed:spindleStopped,directCopperExperimentalConfirmed:directConfirmed},continuityReady,(completed,total,measurement)=>{measured.push(measurement);setLive([...measured]);setProgress({completed,total,running:true})});
-      const next=buildMap(result,null);onChange({map:next,compensatedPrograms:[]});setProgress({completed:result.length,total:result.length,running:false});setContinuity({open:false,contact:false,returned:false});onMessage(`Carte réelle enregistrée : ${result.length} points. Retirer les pinces crocodiles.`)
-    }catch(caught){const message=caught instanceof Error?caught.message:String(caught);setError(message);setProgress(value=>({...value,running:false}));setContinuity({open:false,contact:false,returned:false});if(measured.length){const partial=buildMap(measured,`Cartographie incomplète : ${message}`);onChange({map:partial,compensatedPrograms:[]})}}
+      const result=await session.mapSurface(plan.points.map(point=>({x:point.x,y:point.y})),{...settings,spindleStoppedConfirmed:spindleStopped,directCopperExperimentalConfirmed:directConfirmed},referenceReady,(completed,total,measurement)=>{measured.push(measurement);setLive([...measured]);setProgress({completed,total,running:true})});
+      const next=buildMap(result,null);onChange({map:next,compensatedPrograms:[]});setProgress({completed:result.length,total:result.length,running:false});onMessage(`Carte réelle enregistrée : ${result.length} points. Retirer les pinces crocodiles.`)
+    }catch(caught){const message=caught instanceof Error?caught.message:String(caught);setReferenceKey(null);setError(message);setProgress(value=>({...value,running:false}));if(measured.length){const partial=buildMap(measured,`Cartographie incomplète : ${message}`);onChange({map:partial,compensatedPrograms:[]})}}
   };
   const remeasure=async()=>{
     if(!map||!selectedPoint||!session)return;const point=map.points.find(item=>key(item.x,item.y)===selectedPoint);if(!point)return;
-    try{setError("");const [measurement]=await session.mapSurface([{x:point.x,y:point.y}],{...settings,spindleStoppedConfirmed:spindleStopped,directCopperExperimentalConfirmed:directConfirmed},continuityReady);const points=map.points.map(item=>key(item.x,item.y)===selectedPoint?{...item,z:measurement.surfaceWorkZ,valid:true}:item),allValid=points.every(item=>item.valid&&item.z!==null);onChange({map:{...map,points,referenceZ:map.referenceZ??measurement.surfaceWorkZ,invalidatedReason:allValid?null:map.invalidatedReason},compensatedPrograms:[]});onMessage("Point remesuré et carte mise à jour.") }catch(caught){setError(caught instanceof Error?caught.message:String(caught))}
+    try{setError("");const [measurement]=await session.mapSurface([{x:point.x,y:point.y}],{...settings,spindleStoppedConfirmed:spindleStopped,directCopperExperimentalConfirmed:directConfirmed},referenceReady);const points=map.points.map(item=>key(item.x,item.y)===selectedPoint?{...item,z:measurement.surfaceWorkZ,valid:true}:item),allValid=points.every(item=>item.valid&&item.z!==null);onChange({map:{...map,points,referenceZ:map.referenceZ??measurement.surfaceWorkZ,invalidatedReason:allValid?null:map.invalidatedReason},compensatedPrograms:[]});onMessage("Point remesuré et carte mise à jour.") }catch(caught){setReferenceKey(null);setError(caught instanceof Error?caught.message:String(caught))}
   };
   const compensate=()=>{
     try{setError("");if(!map||!program)throw new Error("Carte ou programme absent");if(map.referenceFingerprint!==referenceFingerprint)throw new Error("Carte issue d’un autre état du projet");if(map.toolId!==(program.toolId??"unknown"))throw new Error("La référence outil ne correspond pas au programme sélectionné");const result=compensateGcodeWithHeightMap(program.text,map,{maxSegmentLength:segmentLength,toolDiameter:program.toolDiameter??1,toolAngle:program.toolAngle??0,toolTipDiameter:program.toolTipDiameter??0,stock:manufacturing});setCompensation(result);const record={name:program.name,toolId:program.toolId??"unknown",originalGcode:program.text,compensatedGcode:result.compensated,mapId:map.id,createdAt:new Date().toISOString(),segmentLength,analysisErrors:result.compensatedAnalysis.errors.map(item=>item.message)},others=autoLevel.compensatedPrograms.filter(item=>item.name!==program.name);onChange({map,compensatedPrograms:[...others,record]});onMessage("G-Code compensé relu sans erreur par l’analyseur indépendant P3.") }catch(caught){setError(caught instanceof Error?caught.message:String(caught))}
@@ -147,10 +157,11 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
         <label>Dégagement<input aria-label="Dégagement Auto-Level" type="number" value={settings.retractHeight} onChange={event=>setSettings(value=>({...value,retractHeight:event.target.valueAsNumber}))}/></label>
         <label>Recherche max<input aria-label="Recherche maximale Auto-Level" type="number" value={settings.maxTravel} onChange={event=>setSettings(value=>({...value,maxTravel:event.target.valueAsNumber}))}/></label>
         <label><input type="checkbox" checked={spindleStopped} onChange={event=>setSpindleStopped(event.target.checked)}/> Broche arrêtée et zone libre</label>
-        <h3>Continuité électrique</h3>
-        <div className="continuity-actions"><button onClick={()=>void checkProbe(false,"open")}>1. Sonde ouverte</button><button onClick={()=>void checkProbe(true,"contact")}>2. Contact outil-cuivre</button><button onClick={()=>void checkProbe(false,"returned")}>3. Retour inactif</button></div>
-        <p className={continuityReady?"safe":"warning"}>{continuityReady?"Continuité vérifiée pour cette cartographie":"Cycle ouverte/contact/ouverte requis"}</p>
-        <div className="map-actions"><button disabled={!session||!snapshot.connected||!snapshot.realMotionArmed||!plan||!areaWithinStock||(areaMode==="automatic"&&!program)||!continuityReady||!spindleStopped||progress.running} onClick={()=>void startMap()}>Lancer la cartographie</button><button disabled={!progress.running} onClick={()=>void session?.cancelHeightMapping()}>Interrompre</button><button disabled={!selectedPoint||!continuityReady||progress.running} onClick={()=>void remeasure()}>Remesurer le point sélectionné</button></div>
+        <h3>Référence électrique et Z0</h3>
+        <p>Placez la pointe au-dessus du cuivre, à moins de la distance de recherche. Le logiciel vérifie l’entrée, descend au contact, remonte puis définit Z0.</p>
+        <button disabled={!session||!snapshot.connected||!snapshot.realMotionArmed||!spindleStopped||progress.running} onClick={()=>void prepareReference()}>Palper et définir Z0</button>
+        <p className={referenceReady?"safe":"warning"}>{referenceReady?"Z0 contrôlé · cartographie autorisée":"Palpage Z0 contrôlé requis avant la cartographie"}</p>
+        <div className="map-actions"><button disabled={!session||!snapshot.connected||!snapshot.realMotionArmed||!plan||!areaWithinStock||(areaMode==="automatic"&&!program)||!referenceReady||!spindleStopped||progress.running} onClick={()=>void startMap()}>Lancer la cartographie</button><button disabled={!progress.running} onClick={()=>void session?.cancelHeightMapping()}>Interrompre</button><button disabled={!selectedPoint||!referenceReady||progress.running} onClick={()=>void remeasure()}>Remesurer le point sélectionné</button></div>
         <progress max={Math.max(1,progress.total)} value={progress.completed}/>
       </div>
       <div className="auto-level-visuals">

@@ -35,12 +35,14 @@ Date logicielle : 25 novembre 2026. Branche : `codex/p6-real-pcb-manufacturing`.
 - suppression des cases de qualification et du préréglage de test 20 × 20 mm ; les contrôles M5, PROBE, alarmes et déconnexion restent exécutés par le moteur GRBL.
 - grille Auto-Level calculée dans la plaque réelle avec marge intérieure réglable, écart numérique entre points, total X × Y et durée lisible ; suppression des coordonnées min/max manuelles.
 - lancement Auto-Level toujours accessible hors cartographie active : un clic expose le blocage exact sans mouvement au lieu de laisser un bouton grisé sans explication.
+- marge appliquée symétriquement aux quatre côtés, placement XY du dessin indépendant et centrage explicite dans le cadre utile ; les changements déclenchent la préparation automatique des trajectoires.
+- compensation limitée aux trajectoires qui atteignent le cuivre : les rapides de sécurité hors grille restent inchangés, sans extrapolation Z.
 - pourtour extérieur d’un plan de masse exclu de l’isolation lorsqu’il existe des parcours internes ; Gerber original et opération Edge.Cuts inchangés.
 
 ## Validation logicielle
 
 - `npm run check` : réussi ; frontières du moteur et Web Serial intactes ;
-- `npm test` : 134/134 ;
+- `npm test` : 135/135 ;
 - `npm run build` : réussi ;
 - Playwright production : 35/35 ;
 - Playwright développement : 35/35.

@@ -90,6 +90,13 @@ export function compensateGcodeWithHeightMap(
     output.push(`(SOURCE L${index + 1}: ${source.replace(/[()]/g, " ").slice(0, 80)})`);
     const lineSegments = originalAnalysis.segments.slice(state.segmentStart, state.segmentEnd);
     for (const segment of lineSegments) {
+      if (Math.min(segment.from.z, segment.to.z) >= 0) {
+        const motion = segment.rapid ? "G0" : "G1",
+          feed = segment.rapid ? "" : ` F${segment.feed.toFixed(3)}`;
+        output.push(`${motion} X${segment.to.x.toFixed(4)} Y${segment.to.y.toFixed(4)} Z${segment.to.z.toFixed(4)}${feed}`);
+        generatedSegments++;
+        continue;
+      }
       for (const ratio of segmentRatios(segment.from, segment.to, map, maxSegmentLength)) {
         const
           x = segment.from.x + (segment.to.x - segment.from.x) * ratio,

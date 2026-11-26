@@ -132,6 +132,7 @@ export default function App() {
   const [progress, setProgress] = useState(0),
     [playing, setPlaying] = useState(false),
     [drop, setDrop] = useState(false);
+  const [camEditEpoch, setCamEditEpoch] = useState(0);
   const [newOperationKind, setNewOperationKind] =
     useState<OperationKind>("isolation");
   const [machineOpen, setMachineOpen] = useState(false),
@@ -178,6 +179,7 @@ export default function App() {
     if (affectsCAM) {
       invalidate();
       setExecutionStates({});
+      setCamEditEpoch((value) => value + 1);
     }
     let next = update(current.current);
     if (affectsCAM && next.autoLevel.map && projectPhysicalFingerprint(next) !== next.autoLevel.map.referenceFingerprint)
@@ -763,6 +765,7 @@ export default function App() {
   async function preparePrograms(
     preparedProject = current.current,
     openAfter = false,
+    silent = false,
   ) {
     stop();
     const ticket = job.current;
@@ -857,10 +860,11 @@ export default function App() {
     setBusy(null);
     if (openAfter) setMachineOpen(true);
     const ready = programs.filter((program) => !program.blockedReason).length;
-    notify(
-      `${ready}/${programs.length} opération(s) préparée(s) dans le référentiel commun.`,
-      ready === programs.length ? "info" : "warning",
-    );
+    if (!silent)
+      notify(
+        `${ready}/${programs.length} opération(s) préparée(s) dans le référentiel commun.`,
+        ready === programs.length ? "info" : "warning",
+      );
   }
   async function prepareCompleteManufacturing() {
     const operations = prepareManufacturingChain(current.current, geometry);
@@ -944,6 +948,22 @@ export default function App() {
       (w) => `${project.layers.find((l) => l.id === g.id)?.name} : ${w}`,
     ),
   );
+  useEffect(() => {
+    if (!camEditEpoch || !machineOpen) return;
+    const timer = window.setTimeout(() => {
+      const snapshot = current.current;
+      const hasUnknownLayer = snapshot.layers.some((layer) => layer.kind === "unknown");
+      const parsedLayerCount = snapshot.layers.filter((layer) => layer.kind !== "job").length;
+      if (
+        snapshot.operations.length &&
+        !issues.length &&
+        !hasUnknownLayer &&
+        geometry.length >= parsedLayerCount
+      )
+        void preparePrograms(snapshot, false, true);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [camEditEpoch]);
   return (
     <main
       className="atelier"
@@ -1826,6 +1846,10 @@ export default function App() {
           referenceFingerprint={projectPhysicalFingerprint(project)}
           initialExecutionStates={executionStates}
           onAutoLevelChange={(autoLevel) => edit((value) => ({ ...value, autoLevel }), false)}
+          onPlacementChange={(x, y) => edit((value) => ({
+            ...value,
+            manufacturing: { ...value.manufacturing, placementX: x, placementY: y },
+          }))}
           onConfirmStock={() => {
             const next = {
               ...current.current,

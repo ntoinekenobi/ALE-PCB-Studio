@@ -71,12 +71,13 @@ test("parcours utilisateur vide jusqu’au lancement de sa gravure sur transport
   await page.getByLabel("Hauteur de plaque", { exact: true }).fill("30");
   await page.getByLabel("Épaisseur de plaque", { exact: true }).fill("1.6");
   await page.getByRole("button", { name: "Fermer", exact: true }).click();
-  await page.getByRole("button", { name: "Calculer les trajectoires", exact: true }).click();
+  await expect(cnc.getByText("À faire : Connecter la CNC.", { exact: true })).toBeVisible({ timeout: 15_000 });
   page.once("dialog", dialog=>dialog.accept());
   await cnc.getByRole("button", { name: "Connecter la CNC", exact: true }).click();
   await cnc.getByRole("button", { name: "Zéro XY", exact: true }).click();
   await cnc.getByRole("button", { name: /Auto-Level · Non effectué/ }).click();
-  await page.getByRole("region", { name: "Auto-Level" }).getByRole("button", { name: "Lancer l’Auto-Level", exact: true }).click();
+  const autoLevel = page.getByRole("region", { name: "Auto-Level" });
+  await autoLevel.getByRole("button", { name: "Lancer l’Auto-Level", exact: true }).click();
   await expect(page.getByText(/Auto-Level terminé : \d+ points mesurés et G-Code compensé prêt/)).toBeVisible({ timeout: 30_000 });
   await expect(cnc.getByRole("button", { name: "LANCER LA GRAVURE", exact: true })).toBeEnabled();
   page.once("dialog", dialog=>dialog.accept());
@@ -104,7 +105,10 @@ test("un projet préparé se cartographie puis lance la gravure compensée depui
   await panel.getByLabel("Marge intérieure de cartographie").fill("3");
   await panel.getByLabel("Espacement de cartographie").fill("10");
   await expect(panel.getByText(/\d+ × \d+ = \d+ points · environ/)).toBeVisible();
-  await expect(panel.getByText(/Zone utile : .* en X · .* en Y/)).toBeVisible();
+  await expect(panel.getByText(/Zone utile : 3\.0 à 87\.0 mm en X · 3\.0 à 67\.0 mm en Y/)).toBeVisible();
+  await expect(panel.getByLabel("Décalage X du dessin")).toHaveValue("0");
+  await panel.getByRole("button", { name: "Centrer le circuit dans le cadre utile", exact: true }).click();
+  await expect(panel.getByLabel("Décalage X du dessin")).not.toHaveValue("0");
   await panel.getByLabel("Marge intérieure de cartographie").fill("50");
   await expect(panel.getByRole("button", { name: "Lancer l’Auto-Level", exact: true })).toBeEnabled();
   await panel.getByRole("button", { name: "Lancer l’Auto-Level", exact: true }).click();

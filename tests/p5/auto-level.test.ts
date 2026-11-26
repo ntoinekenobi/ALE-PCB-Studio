@@ -141,6 +141,18 @@ describe("P5 compensation G-Code", () => {
     expect(result.effectiveVBitDiameter).toBeCloseTo(0.1535898, 6);
   });
 
+  it("laisse les déplacements de sécurité hors grille sans extrapoler la coupe", () => {
+    const withOutsideRapid = gcode.replace("G0 X0 Y0 Z2", "G0 Z2\nG0 X-2 Y-2\nG0 X0 Y0");
+    const result = compensateGcodeWithHeightMap(withOutsideRapid, map(), {
+      maxSegmentLength: 2.5,
+      toolDiameter: 3.175,
+      toolAngle: 30,
+      toolTipDiameter: 0.1,
+    });
+    expect(result.compensated).toContain("G0 X-2.0000 Y-2.0000 Z2.0000");
+    expect(result.compensatedAnalysis.errors).toEqual([]);
+  });
+
   it("refuse une carte incomplète, invalidée ou trop déformée", () => {
     const incomplete = map();
     incomplete.points[0] = { ...incomplete.points[0], valid: false, z: null };

@@ -60,6 +60,7 @@ interface Props {
   autoLevel: AutoLevelProjectState;
   referenceFingerprint: string;
   onAutoLevelChange: (value: AutoLevelProjectState) => void;
+  onPlacementChange?: (x: number, y: number) => void;
   onConfirmStock?: () => void;
   onOpenSettings?: () => void;
   initialExecutionStates?: Record<
@@ -155,6 +156,7 @@ export function MachineWorkspace({
   autoLevel,
   referenceFingerprint,
   onAutoLevelChange,
+  onPlacementChange,
   onConfirmStock,
   onOpenSettings,
   initialExecutionStates = {},
@@ -904,7 +906,7 @@ export function MachineWorkspace({
         </div>
 
         {message&&<p className="integrated-message" role="alert">{message}</p>}
-        {autoLevelOpen&&session&&<AutoLevelPanel session={session} snapshot={snapshot} program={program} manufacturing={manufacturing} autoLevel={autoLevel} referenceFingerprint={referenceFingerprint} onChange={onAutoLevelChange} onMessage={setMessage}/>}
+        {autoLevelOpen&&session&&<AutoLevelPanel session={session} snapshot={snapshot} program={program} manufacturing={manufacturing} autoLevel={autoLevel} referenceFingerprint={referenceFingerprint} onChange={onAutoLevelChange} onPlacementChange={onPlacementChange} onMessage={setMessage}/>}
         <details className="technical-panel" open={technicalOpen} onToggle={(event)=>setTechnicalOpen(event.currentTarget.open)}>
           <summary>Informations techniques</summary>
           <p>Programme : {program?.name??"—"} · analyse {report?.errors.length??0} erreur(s) · {report?.warnings.length??0} avertissement(s)</p>
@@ -1130,6 +1132,7 @@ export function MachineWorkspace({
         autoLevel={autoLevel}
         referenceFingerprint={referenceFingerprint}
         onChange={onAutoLevelChange}
+        onPlacementChange={onPlacementChange}
         onMessage={setMessage}
       />
     </section>

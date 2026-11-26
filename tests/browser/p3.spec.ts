@@ -2,9 +2,10 @@ import { test, expect } from "@playwright/test";
 
 async function openMachineWithCoupon(page: import("@playwright/test").Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Charger le coupon de fabrication P2" }).click();
-  await expect(page.getByRole("status", { name: "État du calcul P1" })).toHaveText("Calcul vérifié");
-  await page.getByRole("button", { name: "Atelier CNC", exact: true }).click();
+  await page.getByText("Outils techniques et exemples", { exact: true }).click();
+  await page.getByRole("button", { name: "Charger le coupon de fabrication" }).click();
+  await expect(page.getByRole("status", { name: "État du calcul" })).toHaveText("Calcul vérifié");
+  await page.getByRole("button", { name: "Ouvrir le simulateur technique", exact: true }).click();
   await expect(page.getByText("MACHINE VIRTUELLE", { exact: true })).toBeVisible();
 }
 
@@ -35,7 +36,8 @@ test("P3 analyse et simule successivement les six programmes P2", async ({ page 
 
 test("P3 importe un G-Code externe avec arcs sans modifier le fichier", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Atelier CNC", exact: true }).click();
+  await page.getByText("Outils techniques et exemples", { exact: true }).click();
+  await page.getByRole("button", { name: "Ouvrir le simulateur technique", exact: true }).click();
   const source = [
     "(EXTERNAL-UNCHANGED)",
     "G21 G17 G90 G94 G54",
@@ -63,7 +65,8 @@ test("P3 importe un G-Code externe avec arcs sans modifier le fichier", async ({
 
 test("P3 bloque les commandes externes inconnues et persiste le profil indicatif", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Atelier CNC", exact: true }).click();
+  await page.getByText("Outils techniques et exemples", { exact: true }).click();
+  await page.getByRole("button", { name: "Ouvrir le simulateur technique", exact: true }).click();
   await page.locator('input[type="file"][accept=".nc,.gcode,.tap,.ngc"]').setInputFiles({
     name: "unsupported.tap",
     mimeType: "text/plain",

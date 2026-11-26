@@ -1,4 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
+import fs from "node:fs/promises";
+import path from "node:path";
 
 async function installSerialMock(page: Page) {
   await page.addInitScript(() => {
@@ -39,116 +41,98 @@ async function installSerialMock(page: Page) {
   });
 }
 
-test("P5 affiche directement la grille 20 × 20 mm de 25 points sans assistant P4", async ({ page }) => {
+test("le panneau principal indique immédiatement pourquoi la fabrication est bloquée", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Atelier CNC", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Auto-Level P5" })).toBeVisible();
-  await expect(page.getByText(/25 points · durée estimée/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Test 20 × 20 mm · 25 points" })).toBeVisible();
-  await expect(page.getByText(/Première mise en service/)).toHaveCount(0);
-  await expect(page.getByLabel("Carte de hauteur 2D").locator("circle")).toHaveCount(25);
-  await page.getByRole("button", { name: "Palper et définir Z0", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("Connecter la CNC avant le palpage Z0");
+  await page.getByRole("button", { name: "Connexion CNC", exact: true }).click();
+  const cnc = page.getByRole("region", { name: "Pilotage CNC intégré" });
+  await expect(page.getByText("VUE DU CIRCUIT", { exact: true })).toBeVisible();
+  await expect(cnc.getByText("À faire : Calculer les trajectoires.", { exact: true })).toBeVisible();
+  await expect(cnc.getByRole("button", { name: "LANCER LA GRAVURE", exact: true })).toBeDisabled();
 });
 
-test("P5 cartographie 25 points, affiche 2D/3D et produit un G-Code compensé analysé", async ({ page }) => {
+test("parcours utilisateur vide jusqu’au lancement de sa gravure sur transport simulé", async ({ page }) => {
   test.setTimeout(60_000);
+  await installSerialMock(page);
+  await page.goto("/");
+  await page.getByLabel("Importer Gerber et Excellon", { exact: true }).setInputFiles({
+    name: "Mon-circuit-F_Cu.gbr",
+    mimeType: "text/plain",
+    buffer: await fs.readFile(path.resolve("public/fixtures/p1/demo-F_Cu.gbr")),
+  });
+  await page.getByRole("button", { name: "Paramètres", exact: true }).click();
+  await page.getByText("Activer la validation des limites de la plaque", { exact: true }).click();
+  await page.getByRole("button", { name: "Fermer", exact: true }).click();
+  await page.getByRole("button", { name: "Calculer les trajectoires", exact: true }).click();
+  await expect(page.getByRole("status", { name: "État du calcul" })).toHaveText("Calcul vérifié");
+  await page.getByRole("button", { name: "Connexion CNC", exact: true }).click();
+  const cnc = page.getByRole("region", { name: "Pilotage CNC intégré" });
+  page.once("dialog", dialog=>dialog.accept());
+  await cnc.getByRole("button", { name: "Connecter la CNC", exact: true }).click();
+  await cnc.getByRole("button", { name: "Zéro XY", exact: true }).click();
+  await cnc.getByText("Auto-Level activé", { exact: true }).click();
+  await cnc.getByLabel("Mode de palpage intégré").selectOption("direct-copper");
+  await cnc.getByRole("button", { name: "Palper Z", exact: true }).click();
+  await expect(cnc.getByRole("button", { name: "LANCER LA GRAVURE", exact: true })).toBeEnabled();
+  page.once("dialog", dialog=>dialog.accept());
+  await cnc.getByRole("button", { name: "LANCER LA GRAVURE", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("gravure réelle lancé");
+  const writes = await page.evaluate(() => (window as unknown as {__serialWrites:string[]}).__serialWrites);
+  expect(writes.some(line=>/^M3\b/.test(line))).toBe(true);
+});
+
+test("un projet préparé se cartographie puis lance la gravure compensée depuis la même page", async ({ page }) => {
+  test.setTimeout(120_000);
   await installSerialMock(page);
   await page.setViewportSize({ width: 1900, height: 1400 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Atelier CNC", exact: true }).click();
-  const source = [
-    "G17 G21 G90 G94",
-    "M3 S10000",
-    "G0 X0 Y0 Z2",
-    "G1 Z-0.1 F30",
-    "G1 X20 Y0 F100",
-    "G1 X20 Y20",
-    "G1 X0 Y20",
-    "G1 X0 Y0",
-    "G0 Z2",
-    "M5",
-    "M30",
-  ].join("\n");
-  await page.getByLabel("Mode machine").selectOption("real");
-  await page.getByRole("button", { name: "Connecter USB", exact: true }).click();
-  await page.getByText(/J’autorise uniquement/).click();
-  await page.getByRole("button", { name: "Lire le diagnostic", exact: true }).click();
-  await page.getByText(/Broche arrêtée, zone libre, main/).click();
-  await page.getByRole("button", { name: "Armer les mouvements réels", exact: true }).click();
-
-  const panel = page.getByRole("region", { name: "Auto-Level P5" });
+  await page.getByText("Outils techniques et exemples", { exact: true }).click();
+  await page.getByRole("button", { name: "Charger le coupon de fabrication" }).click();
+  await page.getByRole("button", { name: "Connexion CNC", exact: true }).click();
+  const cnc = page.getByRole("region", { name: "Pilotage CNC intégré" });
+  page.once("dialog", dialog=>dialog.accept());
+  await cnc.getByRole("button", { name: "Connecter la CNC", exact: true }).click();
+  await cnc.getByRole("button", { name: "Zéro XY", exact: true }).click();
+  await cnc.getByRole("button", { name: /Auto-Level · Non effectué/ }).click();
+  const panel = page.getByRole("region", { name: "Auto-Level" });
+  await panel.getByLabel("Zone de cartographie").selectOption("automatic");
+  await panel.getByLabel("Espacement de cartographie").selectOption("10");
   await panel.getByLabel("Broche arrêtée et zone libre", { exact: true }).check();
   await expect(panel.getByRole("button", { name: "Lancer la cartographie", exact: true })).toBeDisabled();
   await panel.getByRole("button", { name: "Palper et définir Z0", exact: true }).click();
   await expect(panel.getByText("Z0 contrôlé · cartographie autorisée", { exact: true })).toBeVisible();
   await expect(panel.getByRole("button", { name: /Sonde ouverte|Contact outil-cuivre|Retour inactif/ })).toHaveCount(0);
   await panel.getByRole("button", { name: "Lancer la cartographie", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("Carte réelle enregistrée : 25 points", { timeout: 20_000 });
-  await expect(panel.getByText(/Valides 25 · invalides 0/)).toBeVisible();
+  await expect(page.getByText(/Carte réelle enregistrée : \d+ points/)).toBeVisible({ timeout: 30_000 });
+  await expect(panel.getByText(/Valides \d+ · invalides 0/)).toBeVisible();
   await expect(panel.getByLabel("Surface de hauteur 3D amplifiée")).toBeVisible();
-  await page.locator('input[type="file"][accept=".nc,.gcode,.tap,.ngc"]').setInputFiles({
-    name: "p5-20x20.nc",
-    mimeType: "text/plain",
-    buffer: Buffer.from(source),
-  });
   await panel.getByRole("button", { name: "Générer et analyser le G-Code compensé", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("G-Code compensé relu sans erreur", { timeout: 10_000 });
-  await expect(panel.getByText(/Analyse P3 : 0 erreur/)).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Exporter original" })).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Exporter compensé" })).toBeVisible();
-  await page.getByLabel("Version du G-Code").selectOption("compensated");
-  const p6 = page.getByRole("region", { name: "Exécution réelle de fabrication" });
-  await expect(p6.getByText(/Chaque opération est lancée séparément/)).toBeVisible();
-  await expect(p6.getByRole("button", { name: "Lancer le parcours à vide" })).toBeDisabled();
-  await expect(p6.getByRole("button", { name: "Lancer la gravure réelle" })).toBeDisabled();
+  await expect(page.getByText("G-Code compensé vérifié sans erreur.", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(cnc.getByRole("button", { name: /Auto-Level · Terminé/ })).toBeVisible();
+  await expect(cnc.getByRole("button", { name: "LANCER LA GRAVURE", exact: true })).toBeEnabled();
+  page.once("dialog", dialog=>dialog.accept());
+  await cnc.getByRole("button", { name: "LANCER LA GRAVURE", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("gravure réelle lancé", { timeout: 10_000 });
+  const writes = await page.evaluate(() => (window as unknown as {__serialWrites:string[]}).__serialWrites);
+  expect(writes.some(line=>/^M3\b/.test(line))).toBe(true);
   await page.screenshot({ path: "reports/P5-auto-level.png", fullPage: true });
 });
 
-test("P6 exécute le parcours à vide compensé du coupon avec broche neutralisée", async ({ page }) => {
-  test.setTimeout(120_000);
+test("la vérification rapide parcourt seulement le périmètre avec broche arrêtée", async ({ page }) => {
+  test.setTimeout(60_000);
   await installSerialMock(page);
   await page.goto("/");
-  await page.getByRole("button", { name: "Charger le coupon de fabrication P2" }).click();
-  await expect(page.getByRole("status", { name: "État du calcul P1" })).toHaveText("Calcul vérifié");
-  await page.getByRole("button", { name: "Paramètres", exact: true }).click();
-  await page.getByLabel("Origine X").fill("0");
-  await page.getByLabel("Origine Y").fill("0");
-  await page.getByLabel("Largeur de plaque").fill("80");
-  await page.getByLabel("Hauteur de plaque").fill("60");
-  await page.getByRole("button", { name: "Fermer", exact: true }).click();
-  await page.getByRole("button", { name: "Atelier CNC", exact: true }).click();
-  await page.getByLabel("Mode machine").selectOption("real");
-  await page.getByRole("button", { name: "Connecter USB", exact: true }).click();
-  await page.getByText(/J’autorise uniquement/).click();
-  await page.getByRole("button", { name: "Lire le diagnostic", exact: true }).click();
-  await page.getByText(/Broche arrêtée, zone libre, main/).click();
-  await page.getByRole("button", { name: "Armer les mouvements réels", exact: true }).click();
-  const autoLevel = page.getByRole("region", { name: "Auto-Level P5" });
-  await autoLevel.getByLabel("Zone minX").fill("0");
-  await autoLevel.getByLabel("Zone maxX").fill("68.2");
-  await autoLevel.getByLabel("Zone minY").fill("0");
-  await autoLevel.getByLabel("Zone maxY").fill("48.2");
-  await autoLevel.getByLabel("Espacement de cartographie").selectOption("10");
-  await autoLevel.getByLabel("Broche arrêtée et zone libre", { exact: true }).check();
-  await autoLevel.getByRole("button", { name: "Palper et définir Z0", exact: true }).click();
-  await autoLevel.getByRole("button", { name: "Lancer la cartographie", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("Carte réelle enregistrée : 48 points", { timeout: 25_000 });
-  await autoLevel.getByRole("button", { name: "Générer et analyser le G-Code compensé", exact: true }).click();
-  await page.getByLabel("Version du G-Code").selectOption("compensated");
-  const p6 = page.getByRole("region", { name: "Exécution réelle de fabrication" });
-  await p6.getByText("La plaque est restée fixée, sans déplacement", { exact: true }).click();
-  await p6.getByText("L’origine XY commune est conservée", { exact: true }).click();
-  await p6.getByText("Toutes les pinces crocodiles sont retirées", { exact: true }).click();
-  await p6.getByText("Coupure physique immédiatement accessible", { exact: true }).click();
-  await expect(p6.getByRole("button", { name: "Lancer le parcours à vide" })).toBeEnabled();
-  page.once("dialog", (dialog) => dialog.accept());
-  await p6.getByRole("button", { name: "Lancer le parcours à vide" }).click();
-  await expect(page.getByRole("alert")).toContainText("Parcours à vide lancé", { timeout: 10_000 });
-  await expect(page.getByText("Exécution complète confirmée à Idle", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await page.getByText("Outils techniques et exemples", { exact: true }).click();
+  await page.getByRole("button", { name: "Charger le coupon de fabrication" }).click();
+  await page.getByRole("button", { name: "Connexion CNC", exact: true }).click();
+  const cnc = page.getByRole("region", { name: "Pilotage CNC intégré" });
+  page.once("dialog", dialog=>dialog.accept());
+  await cnc.getByRole("button", { name: "Connecter la CNC", exact: true }).click();
+  await cnc.getByRole("button", { name: "Zéro XY", exact: true }).click();
+  page.once("dialog", dialog=>dialog.accept());
+  await cnc.getByRole("button", { name: "Vérifier le périmètre", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Vérification rapide du périmètre lancée");
   const writes = await page.evaluate(() => (window as unknown as {__serialWrites:string[]}).__serialWrites);
   expect(writes.some((line) => /\bM0?[34]\b/.test(line))).toBe(false);
-  await expect(page.getByRole("alert")).toContainText("L’opération réelle reste en attente");
-  await expect(page.locator(".manufacturing-program-list button").first()).toContainText("PRÊTE");
+  expect(writes.filter(line=>/^G0 X/.test(line)).length).toBeGreaterThanOrEqual(4);
   await page.screenshot({ path: "reports/P6-real-dry-run.png", fullPage: true });
 });

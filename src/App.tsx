@@ -134,6 +134,7 @@ export default function App() {
   const [newOperationKind, setNewOperationKind] =
     useState<OperationKind>("isolation");
   const [machineOpen, setMachineOpen] = useState(false),
+    [machineTechnical, setMachineTechnical] = useState(false),
     [machinePrograms, setMachinePrograms] = useState<MachineProgramInput[]>([]),
     [operationSummaries, setOperationSummaries] = useState<
       Record<string, OperationSummary>
@@ -424,7 +425,7 @@ export default function App() {
         }));
       if (ticket !== job.current) return;
       const next = newProject(current.current.tools);
-      next.name = "Coupon asymétrique P2";
+      next.name = "Coupon asymétrique";
       next.layers = layers;
       next.manufacturing = {
         ...next.manufacturing,
@@ -469,19 +470,19 @@ export default function App() {
         operationId: selected.id,
       });
       if (ticket !== job.current) return;
+      const pathCount =
+        selected.kind === "drill"
+          ? value.cam.board.drills.length
+          : value.cam.analysis.segments.filter(
+              (segment) =>
+                !segment.rapid && Math.min(segment.from.z, segment.to.z) < 0,
+            ).length;
       setCalculated({ fingerprint: key, value });
       setOperationSummaries((summaries) => ({
         ...summaries,
         [selected.id]: {
           fingerprint: key,
-          pathCount:
-            selected.kind === "drill"
-              ? value.cam.board.drills.length
-              : value.cam.analysis.segments.filter(
-                  (segment) =>
-                    !segment.rapid &&
-                    Math.min(segment.from.z, segment.to.z) < 0,
-                ).length,
+          pathCount,
           estimatedSeconds: value.estimatedSeconds,
           ready: value.cam.exportAllowed,
           error: value.cam.exportAllowed
@@ -489,6 +490,42 @@ export default function App() {
             : value.cam.warnings[0] ?? "Contrôle géométrique bloquant",
         },
       }));
+      if (machineOpen) {
+        const selectedTool = p.tools.find(
+          (candidate) => candidate.id === selected.toolId,
+        );
+        const refreshedProgram: MachineProgramInput = {
+          operationId: selected.id,
+          operationName: selected.name,
+          name: value.programName,
+          text: value.cam.gcode,
+          toolDiameter: selectedTool?.diameter ?? 1,
+          toolId: selected.toolId,
+          toolName: selectedTool?.name ?? "Outil absent",
+          toolKind: selectedTool?.kind,
+          toolReference: selectedTool?.reference,
+          toolAngle: selectedTool?.angle ?? 0,
+          toolTipDiameter: selectedTool?.tipDiameter ?? 0,
+          kind: selected.kind,
+          cutSide: selected.params.cutSide,
+          targetDiameter: selected.params.targetDiameter,
+          pathCount,
+          estimatedSeconds: value.estimatedSeconds,
+          parameters: selected.params,
+          blockedReason: value.cam.exportAllowed
+            ? undefined
+            : value.cam.warnings[0] ?? "Contrôle géométrique bloquant",
+        };
+        setMachinePrograms((programs) => {
+          const index = programs.findIndex(
+            (program) => program.operationId === selected.id,
+          );
+          if (index < 0) return [...programs, refreshedProgram];
+          const next = [...programs];
+          next[index] = refreshedProgram;
+          return next;
+        });
+      }
       setBusy(null);
       notify(
         value.cam.exportAllowed
@@ -960,13 +997,13 @@ export default function App() {
         </div>
         <div className="mode-pill">
           <i />
-          {machineOpen ? "Local · P6 fabrication" : t("simulation")}
+          {machineOpen ? "CNC intégrée" : t("simulation")}
         </div>
       </header>
       <nav className="command-bar" aria-label="Actions du projet">
         <div>
           {(
-            ["new", "open", "save", "import", "export", "settings"] as const
+            ["new", "open", "save", "import", "settings"] as const
           ).map((key) => (
             <button
               key={key}
@@ -977,11 +1014,14 @@ export default function App() {
                 if (key === "open") void openList();
                 if (key === "save") void save();
                 if (key === "import") filesInput.current?.click();
-                if (key === "export") setDialog("export");
                 if (key === "settings") setDialog("settings");
               }}
             >
-              {key === "save" && saving ? "Enregistrement…" : t(key)}
+              {key === "save" && saving
+                ? "Enregistrement…"
+                : key === "import"
+                  ? "Importer Gerber"
+                  : t(key)}
             </button>
           ))}
           <button
@@ -990,10 +1030,10 @@ export default function App() {
             onClick={() =>
               machineOpen
                 ? setMachineOpen(false)
-                : void openMachineWorkspace()
+                : (setMachineTechnical(false), void openMachineWorkspace())
             }
           >
-            Atelier CNC
+            Connexion CNC
           </button>
         </div>
         <span>{t("localOnly")}</span>
@@ -1021,31 +1061,8 @@ export default function App() {
           e.target.value = "";
         }}
       />
-      <div className="hardware-banner">
-        <span className="p1-tag">P6</span>
-        <span className="validated-phase" title="Jalon Auto-Level validé par l’utilisateur">P5</span>
-        <span className="validated-phase" title="Jalon matériel validé par l’utilisateur">P4</span>
-        <span className="validated-phase" title="Jalon logiciel validé">P3</span>
-        <span className="validated-phase" title="Jalon fabrication simulée validé">P2</span>
-        <strong>{t("hardwareWarning")}</strong>
-        <span>Isolation, perçage et découpe autorisés séparément sous confirmations · broche interdite pendant le palpage</span>
-      </div>
-      {machineOpen && (
-        <MachineWorkspace
-          initialPrograms={machinePrograms}
-          manufacturing={project.manufacturing}
-          autoLevel={project.autoLevel}
-          referenceFingerprint={projectPhysicalFingerprint(project)}
-          initialExecutionStates={executionStates}
-          onAutoLevelChange={(autoLevel) => edit((value) => ({ ...value, autoLevel }), false)}
-          onExecutionChange={(operationId, state) =>
-            setExecutionStates((values) => ({ ...values, [operationId]: state }))
-          }
-          onClose={() => setMachineOpen(false)}
-        />
-      )}
       <div
-        className={`atelier-grid ${machineOpen ? "machine-hidden" : ""}`}
+        className="atelier-grid"
         style={
           {
             "--left-width": `${project.display.leftWidth}px`,
@@ -1238,6 +1255,8 @@ export default function App() {
           <button className="full-width" onClick={() => setDialog("tools")}>
             {t("tools")}
           </button>
+          <details className="developer-tools">
+            <summary>Outils techniques et exemples</summary>
           <div className="sample-card">
             <span>{t("samples")}</span>
             <p>Une carte, quatre couches alignées, des valeurs d’essai.</p>
@@ -1249,12 +1268,22 @@ export default function App() {
               intérieure/extérieure.
             </p>
             <button disabled={!!busy} onClick={() => void loadCoupon()}>
-              Charger le coupon de fabrication P2
+              Charger le coupon de fabrication
             </button>
           </div>
           <a className="lab-link" href="?mode=qualification">
             {t("lab")} ↗
           </a>
+          <button
+            className="full-width"
+            onClick={() => {
+              setMachineTechnical(true);
+              void openMachineWorkspace();
+            }}
+          >
+            Ouvrir le simulateur technique
+          </button>
+          </details>
         </aside>
         <div
           className="panel-resizer"
@@ -1291,7 +1320,7 @@ export default function App() {
             </div>
             <span
               role="status"
-              aria-label="État du calcul P1"
+              aria-label="État du calcul"
               className={`calculation-state ${result && !canExport ? "danger" : ""}`}
             >
               {status}
@@ -1423,6 +1452,8 @@ export default function App() {
           </div>
           {op ? (
             <>
+              <details className="secondary-parameters">
+                <summary>Paramètres avancés</summary>
               <label className="field">
                 {t("selectedOperation")}
                 <select
@@ -1585,6 +1616,7 @@ export default function App() {
                   <code>D = d + 2h × tan(α / 2)</code>
                 </div>}
               </fieldset>
+              </details>
               <fieldset disabled={busy === "import"}>
                 <legend>
                   {op.kind === "drill"
@@ -1778,7 +1810,26 @@ export default function App() {
           )}
         </aside>
       </div>
-      <section className={`bottom-panel ${machineOpen ? "machine-hidden" : ""}`}>
+      {machineOpen && (
+        <MachineWorkspace
+          embedded={!machineTechnical}
+          initialPrograms={machinePrograms}
+          selectedOperationId={project.selectedOperation}
+          manufacturing={project.manufacturing}
+          autoLevel={project.autoLevel}
+          referenceFingerprint={projectPhysicalFingerprint(project)}
+          initialExecutionStates={executionStates}
+          onAutoLevelChange={(autoLevel) => edit((value) => ({ ...value, autoLevel }), false)}
+          onExecutionChange={(operationId, state) =>
+            setExecutionStates((values) => ({ ...values, [operationId]: state }))
+          }
+          onClose={() => {
+            setMachineOpen(false);
+            setMachineTechnical(false);
+          }}
+        />
+      )}
+      <section className="bottom-panel">
         <div className="section-heading">
           <h2>{t("messages")}</h2>
           <span>{t("hardwareWarning")}</span>
@@ -1937,6 +1988,17 @@ export default function App() {
             Langue : français. Thème sombre. Les préférences sont enregistrées
             avec le projet.
           </p>
+          <button
+            onClick={() => {
+              download(
+                `${fileStem(project.name)}.ale-pcb.json`,
+                encodeProject(project),
+              );
+              notify("Projet ALE exporté.");
+            }}
+          >
+            Exporter le projet ALE
+          </button>
           <h3>Plaque brute et origine</h3>
           <label className="check-row">
             <input
@@ -2140,9 +2202,9 @@ export default function App() {
             Ajouter une zone interdite
           </button>
           <p className="notice">
-            Aucun accès matériel en P2. La compensation de hauteur reste dans
-            les tests synthétiques ; elle n’est pas appliquée ici. Z0 est le
-            dessus du cuivre.
+            Les paramètres de fabrication sont enregistrés avec le projet.
+            Le pilotage matériel reste soumis aux contrôles du panneau CNC.
+            Z0 correspond au dessus du cuivre.
           </p>
           <button onClick={() => setDialog("tools")}>{t("tools")}</button>
         </Modal>
@@ -2256,7 +2318,7 @@ export default function App() {
           >
             {t("confirmExport")}
           </button>
-          <h3>Lot complet P2</h3>
+          <h3>Lot complet de fabrication</h3>
           <p>
             Un fichier G-Code par opération et outil, plus projet, liste
             d’outils, ordre d’usinage et rapport géométrique.

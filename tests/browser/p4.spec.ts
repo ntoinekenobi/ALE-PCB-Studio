@@ -41,58 +41,44 @@ async function installSerialMock(page: Page) {
 
 async function openMachine(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Atelier CNC", exact: true }).click();
+  await page.getByRole("button", { name: "Connexion CNC", exact: true }).click();
 }
 
-test("P4 interface réelle reste bloquée jusqu’au diagnostic et à l’armement", async ({ page }) => {
+test("le panneau CNC intégré connecte, diagnostique et arme sans changer de page", async ({ page }) => {
   await installSerialMock(page);
   await page.setViewportSize({ width: 1900, height: 1300 });
   await openMachine(page);
-  await page.getByLabel("Mode machine").selectOption("real");
-  await expect(page.getByText("MACHINE RÉELLE · FABRICATION PCB COMPLÈTE", { exact: true })).toBeVisible();
-  await expect(page.getByText("MOUVEMENTS RÉELS BLOQUÉS", { exact: true })).toBeVisible();
-  await expect(page.locator(".jog-panel").getByRole("button", { name: "+1", exact: true }).first()).toBeDisabled();
-  await page.getByRole("button", { name: "Connecter USB", exact: true }).click();
-  await expect(page.locator(".controller-state")).toHaveText("Idle");
-  expect(await page.evaluate(() => (window as unknown as {__serialWrites:string[]}).__serialWrites)).toEqual([]);
-  await page.getByText(/J’autorise uniquement/).click();
-  await page.getByRole("button", { name: "Lire le diagnostic", exact: true }).click();
-  await expect(page.getByText(/Firmware :/).locator("b")).toContainText("Grbl 1.1h");
-  await page.getByText(/Broche arrêtée, zone libre/).click();
-  await page.getByRole("button", { name: "Armer les mouvements réels", exact: true }).click();
-  await expect(page.getByText("MOUVEMENTS RÉELS ARMÉS", { exact: true })).toBeVisible();
-  await page.getByLabel("Pas de déplacement").selectOption("0.01");
-  await page.locator(".jog-panel").getByRole("button", { name: "+0.01", exact: true }).first().click();
-  await expect(page.getByLabel("Console GRBL réelle")).toContainText("$J=G91 G21 X0.010 F100");
+  const panel = page.getByRole("region", { name: "Pilotage CNC intégré" });
+  await expect(page.getByText("VUE DU CIRCUIT", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "X+", exact: true })).toBeDisabled();
+  page.once("dialog", dialog=>dialog.accept());
+  await panel.getByRole("button", { name: "Connecter la CNC", exact: true }).click();
+  await expect(panel.getByText(/CNC Idle/)).toBeVisible();
+  await panel.getByLabel("Pas CNC intégré").selectOption("0.01");
+  await panel.getByRole("button", { name: "X+", exact: true }).click();
+  await panel.getByText("Informations techniques", { exact: true }).click();
+  await expect(page.getByLabel("Console GRBL technique")).toContainText("$J=G91 G21 X0.010 F100");
   await expect(page.getByRole("button", { name: "Zéro XY", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Zéro XY", exact: true }).click();
-  await expect(page.getByLabel("Console GRBL réelle")).toContainText("G92 X0 Y0");
-  await expect(page.getByRole("button", { name: "Retour origine désactivé en P4" })).toBeDisabled();
+  await expect(page.getByLabel("Console GRBL technique")).toContainText("G92 X0 Y0");
   await page.screenshot({ path: "reports/P4-real-control.png", fullPage: true });
 });
-test("P4 palpage simple validé reste directement accessible en P5", async ({ page }) => {
+test("le palpage Z reste directement accessible dans la page principale", async ({ page }) => {
   await installSerialMock(page); await openMachine(page);
-  await page.getByLabel("Mode machine").selectOption("real");
-  await page.getByRole("button", { name: "Connecter USB", exact: true }).click();
-  await page.getByText(/J’autorise uniquement/).click();
-  await page.getByRole("button", { name: "Lire le diagnostic", exact: true }).click();
-  await page.getByText(/Broche arrêtée, zone libre/).click();
-  await page.getByRole("button", { name: "Armer les mouvements réels", exact: true }).click();
-  await page.getByText(/Je confirme que la broche est arrêtée/).click();
-  await page.getByRole("button", { name: "Lire l’état PROBE", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("inactive");
-  await page.getByRole("button", { name: "Lancer un palpage confirmé", exact: true }).click();
-  await expect(page.getByLabel("Console GRBL réelle")).toContainText("G91");
-  await expect(page.getByLabel("Console GRBL réelle")).toContainText("G92 Z2.800");
-  await expect(page.getByText("Cuivre direct : validé matériellement en P4", { exact: true })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Auto-Level P5" })).toBeVisible();
+  const panel = page.getByRole("region", { name: "Pilotage CNC intégré" });
+  page.once("dialog", dialog=>dialog.accept());
+  await panel.getByRole("button", { name: "Connecter la CNC", exact: true }).click();
+  await panel.getByRole("button", { name: "Palper Z", exact: true }).click();
+  await panel.getByText("Informations techniques", { exact: true }).click();
+  await expect(page.getByLabel("Console GRBL technique")).toContainText("G91");
+  await expect(page.getByLabel("Console GRBL technique")).toContainText("G92 Z2.800");
+  await expect(page.getByRole("alert")).toContainText("Z renouvelé");
 });
 
 test("P4 détecte proprement l’absence de Web Serial", async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator,"serial",{configurable:true,value:undefined}));
   await openMachine(page);
-  await page.getByLabel("Mode machine").selectOption("real");
-  await expect(page.getByText("WEB SERIAL INDISPONIBLE DANS CE NAVIGATEUR", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Connecter USB", exact: true })).toBeDisabled();
-  await expect(page.getByText(/Isolation, perçage et découpe dans un référentiel XY commun/)).toBeVisible();
+  const panel = page.getByRole("region", { name: "Pilotage CNC intégré" });
+  await expect(panel.getByRole("button", { name: "Connecter la CNC", exact: true })).toBeDisabled();
+  await expect(panel.getByText(/Utiliser un navigateur compatible Web Serial/)).toBeVisible();
 });

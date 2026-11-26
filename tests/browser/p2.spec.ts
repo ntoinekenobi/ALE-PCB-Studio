@@ -2,14 +2,16 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs/promises";
 
 const status = (page: import("@playwright/test").Page) =>
-  page.getByRole("status", { name: "État du calcul P1" });
+  page.getByRole("status", { name: "État du calcul" });
 
 async function coupon(page: import("@playwright/test").Page) {
   await page.goto("/");
+  await page.getByText("Outils techniques et exemples", { exact: true }).click();
   await page
-    .getByRole("button", { name: "Charger le coupon de fabrication P2" })
+    .getByRole("button", { name: "Charger le coupon de fabrication" })
     .click();
   await expect(status(page)).toHaveText("Calcul vérifié");
+  await page.getByText("Paramètres avancés", { exact: true }).click();
 }
 
 test("P2 coupon complet, perçage sans cycle fixe, découpe et ZIP multi-outil", async ({
@@ -17,7 +19,7 @@ test("P2 coupon complet, perçage sans cycle fixe, découpe et ZIP multi-outil",
 }) => {
   await page.setViewportSize({ width: 1680, height: 1200 });
   await coupon(page);
-  await expect(page.getByText("P2", { exact: true })).toBeVisible();
+  await expect(page.getByText("VUE DU CIRCUIT", { exact: true })).toBeVisible();
   await expect(page.locator(".layer-item")).toHaveCount(6);
   await expect(page.locator(".operation-list > div")).toHaveCount(6);
   await expect(page.getByTestId("board-dimensions")).toHaveText(

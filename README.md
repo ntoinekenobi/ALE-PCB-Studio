@@ -16,15 +16,20 @@ npm run dev
 
 Ouvrir [ALE PCB Studio](http://127.0.0.1:5173/). Si un serveur du projet est déjà actif sur ce port, le réutiliser. L’installation initiale nécessite Internet ; l’application fonctionne ensuite avec ses fichiers locaux, sans requête vers un service distant. Ne pas ouvrir `index.html` en `file://`.
 
-## Utilisation P2 à P5
+## Parcours normal de fabrication
 
-1. Charger la carte de démonstration ou glisser les Gerber/Excellon dans l’atelier. Le bouton **Importer** accepte plusieurs fichiers simultanément, y compris le manifeste KiCad `.gbrjob`.
+ALE présente désormais un seul atelier. Les commandes de projet sont en haut, les fichiers et opérations à gauche, la carte au centre, les paramètres de l’opération à droite et le pilotage CNC dans un panneau compact intégré. Les exemples, coupons et écrans de qualification sont repliés dans **Outils techniques et exemples** et ne font plus partie du parcours courant.
+
+1. Glisser les Gerber/Excellon dans l’atelier ou utiliser **Importer Gerber**. L’import accepte plusieurs fichiers simultanément, y compris le manifeste KiCad `.gbrjob`.
 2. Vérifier les rôles reconnus : cuivre supérieur/inférieur, perçages, contour Edge.Cuts **exporté en Gerber**. Attribuer explicitement les couches ambiguës. Un nom déjà présent remplace ce fichier dans le projet et invalide les parcours.
 3. Afficher/masquer les couches, zoomer à la molette, glisser la vue ou utiliser **Ajuster à la fenêtre**. **Mesurer une distance** utilise deux points ; Maj + glisser permet de déplacer la vue pendant la mesure. Les panneaux latéraux se redimensionnent à la souris ou au clavier sur leurs séparateurs.
 4. Ajouter les opérations : isolation/dégagement sur une face cuivre, perçage par diamètre ou découpe Edge.Cuts. Sélectionner l’outil et les paramètres ; les profils sont des **exemples non validés sur notre machine**.
 5. Dans **Paramètres**, déclarer le brut, son épaisseur, le placement, l’origine, le miroir B.Cu éventuel et les rectangles de fixation interdits.
-6. Calculer et simuler chaque trajectoire. Les erreurs de cuivre protégé, contour, brut ou fixation bloquent l’export.
-7. Exporter une opération seule ou le ZIP P2. Le lot contient un fichier par opération/outil, l’ordre, la liste d’outils et les consignes de changement manuel et de référencement Z0.
+6. Calculer et simuler chaque trajectoire. Les erreurs de cuivre protégé, contour, brut ou fixation bloquent le lancement et le motif exact reste affiché.
+7. Ouvrir **Connexion CNC**, définir XY, palper Z et effectuer l’Auto-Level si l’opération le demande. Dès qu’une carte valide et sa compensation existent, ALE sélectionne automatiquement le G-Code compensé.
+8. Utiliser au besoin **Vérifier le périmètre** — déplacement rapide, broche arrêtée — ou le **parcours à vide complet** avec Z sécurisé.
+9. Lancer avec le grand bouton de l’opération. Une seule confirmation récapitule plaque fixée, outil serré, pinces retirées, zone libre et coupure accessible. ALE commande ensuite la broche, attend sa stabilisation, diffuse le programme et termine par M5.
+10. Pour une fabrication complète, conserver la plaque et l’origine XY entre les opérations, changer l’outil, refaire uniquement la référence Z puis poursuivre dans l’ordre affiché.
 
 Les coordonnées source XY sont conservées. Le placement et le miroir X de B.Cu sont explicites et appliqués ensemble au cuivre, aux trous et au contour sans réécrire les sources. Cela garantit une transformation numérique contrôlée, pas l’alignement physique d’une fabrication double face.
 
@@ -32,19 +37,19 @@ Pour un export KiCad, importer ensemble les fichiers cuivre, le contour Edge.Cut
 
 Une couche identifiée **F.Cu** ou **B.Cu** crée directement son opération d’isolation. Avec une seule face cuivre, cette face est également appliquée aux opérations de perçage et de découpe : elle n’est plus réglable indépendamment. Pour B.Cu, choisir explicitement aucune transformation, un miroir horizontal gauche/droite — recommandé pour un Gerber B.Cu KiCad standard non préalablement inversé — ou un miroir vertical haut/bas. Les vues **Originale du Gerber**, **Physique côté cuivre** et **Utilisée pour l’usinage** séparent les coordonnées source de la transformation réellement transmise au G-Code.
 
-Le bouton **Charger le coupon de fabrication P2** charge un exemple KiCad asymétrique complet avec F.Cu/B.Cu, plan de masse, trois diamètres PTH, NPTH, contour intérieur et extérieur. La compensation Z reste limitée aux tests synthétiques historiques.
+Le coupon KiCad asymétrique historique reste disponible dans les outils techniques. Il sert aux tests de non-régression, pas de prérequis à la fabrication d’un fichier utilisateur.
 
-Après calcul des opérations, **Atelier CNC** analyse et simule les six programmes depuis leur texte G-Code final. L’espace accepte aussi des fichiers externes `.nc`, `.gcode`, `.tap` et `.ngc`, affiche les commandes non prises en charge, suit les états modaux et ne modifie jamais le fichier importé. Le mode virtuel reste disponible sans port série ; le mode réel est un choix explicite dans l’atelier.
+Après calcul, le panneau **CNC** intégré analyse et simule les programmes depuis leur texte G-Code final. L’ancien écran CNC indépendant n’est plus utilisé dans le parcours normal. Le simulateur détaillé et l’import technique de fichiers `.nc`, `.gcode`, `.tap` et `.ngc` restent accessibles dans les outils techniques pour la qualification et les non-régressions.
 
 Le profil **ALE CNC 3018** conserve uniquement les caractéristiques confirmées : pas de fins de course ni homing, origines XY manuelles, sonde Z présente et plaque de contact de 0,80 mm. Courses, limites, vitesses, accélérations, broche, firmware, baud et buffer restent vides jusqu’au diagnostic réel. Le profil générique demeure séparé et entièrement indicatif.
 
 Les jogs virtuels proposent les pas 0,01/0,1/1/10 mm ou un pas personnalisé, une vitesse réglable, les zéros X/Y/Z/XY, annulation et retour XY0 après dégagement Z. Le panneau Palpage valide seulement des paramètres et modèles synthétiques ; il ne contient aucun G38.2 ni accès matériel.
 
-Dans l’espace Machine, choisir **Machine réelle · Web Serial**. Le bouton USB ouvre le sélecteur du navigateur ; aucune commande n’est envoyée automatiquement. Autoriser ensuite le diagnostic en lecture seule, examiner/exporter ses résultats, confirmer la zone libre et armer les mouvements. Les jogs réels sont unitaires et sérialisés. Les zéros utilisent `G92`, sans EEPROM. Les commandes P4 validées restent directement accessibles ; l’ancien assistant de mise en service a été retiré du parcours normal.
+Dans le panneau CNC, **Connecter** ouvre le sélecteur Web Serial puis effectue le diagnostic en lecture seule. Une confirmation concise arme ensuite les mouvements. Les jogs réels sont unitaires et sérialisés. Les zéros utilisent `G92`, sans EEPROM. L’ancien assistant de mise en service reste retiré du parcours normal.
 
 Le palpage simple vérifie firmware GRBL 1.1, état modal `M5`, entrée PROBE, résultat `[PRB:…:1]` et retour inactif après remontée. La plaque applique 0,80 mm ; le cuivre direct applique 0 mm et a été validé matériellement par l’utilisateur.
 
-Le panneau **Auto-Level P5** propose la zone automatique du programme ou un rectangle manuel, les espacements 2,5/5/10 mm, une estimation, les vues 2D/3D et la compensation bilinéaire. Le premier essai préconfiguré est 20 × 20 mm avec 5 mm d’espacement, soit 25 points. Lire [AUTO_LEVEL.md](AUTO_LEVEL.md) avant l’essai : palpage Z0 contrôlé obligatoire, broche arrêtée et pinces retirées avant tout futur usinage.
+Le panneau **Auto-Level** propose la zone automatique du programme ou un rectangle manuel, les espacements 2,5/5/10 mm, une estimation, les vues 2D/3D et la compensation bilinéaire. Son état synthétique indique non effectué, mesuré, terminé ou invalide. Le premier essai préconfiguré est 20 × 20 mm avec 5 mm d’espacement, soit 25 points. Lire [AUTO_LEVEL.md](AUTO_LEVEL.md) avant l’essai : palpage Z0 contrôlé obligatoire, broche arrêtée et pinces retirées avant tout futur usinage.
 
 Dans P6, sélectionner ensuite **Compensé Auto-Level**. Le panneau **Fabrication réelle** exige la carte valide pour l’isolation, les références, le brut et ses fixations, le retrait des pinces et l’accès à la coupure physique. Effectuer d’abord le parcours à vide : M3/M4 sont neutralisés et tous les Z absolus sont relevés. Lire [FIRST_REAL_ENGRAVING.md](FIRST_REAL_ENGRAVING.md) avant toute rotation de broche.
 
@@ -92,7 +97,7 @@ ALP_BROWSER_CHANNEL=chrome ALP_DEV_SERVER=1 npm run test:e2e
 
 Sous PowerShell, définir les variables séparément, par exemple `$env:ALP_BROWSER_CHANNEL = "chrome"`, puis `npm run qualify`. Windows reste une plateforme cible non exécutée dans ce rapport.
 
-**Résultats : 131 tests logiciels, 34 scénarios navigateur en production et 34 en développement.** Les scénarios importent un véritable jeu simple face renommé, construisent les sept opérations dans le référentiel commun, contrôlent T01/T02, les miroirs et les invalidations. Les tests P5/P6 cartographient le cuivre, exécutent un parcours à vide compensé puis préparent un changement d’outil avec M5 et mouvement Z uniquement sur un port série simulé ; aucune CNC réelle n’a été contactée par Codex.
+**Résultats : 131 tests logiciels, 35 scénarios navigateur en production et 35 en développement.** Un scénario part d’un projet vide, importe un Gerber utilisateur, configure le brut, calcule, connecte un transport simulé, définit XY, palpe Z puis atteint et déclenche le grand bouton de gravure. Les autres scénarios contrôlent T01/T02, miroirs, invalidations, Auto-Level, parcours à vide, périmètre sans broche et changements d’outil. Aucune CNC réelle n’a été contactée par Codex.
 
 Le [laboratoire historique ALP-0B](http://127.0.0.1:5173/?mode=qualification) reste accessible, avec ses six scénarios conservés. Son placement de qualification à +5 mm est explicitement indiqué dans cette ancienne interface ; l’atelier P1 utilise le repère source.
 

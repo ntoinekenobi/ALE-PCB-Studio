@@ -3,13 +3,15 @@ import path from "node:path";
 import fs from "node:fs/promises";
 const fixture = (name: string) => path.resolve("public/fixtures/p1", name);
 const status = (page: Page) =>
-  page.getByRole("status", { name: "État du calcul P1" });
+  page.getByRole("status", { name: "État du calcul" });
 async function demo(page: Page) {
   await page.goto("/");
+  await page.getByText("Outils techniques et exemples", { exact: true }).click();
   await page
     .getByRole("button", { name: "Charger la carte de démonstration" })
     .click();
   await expect(status(page)).toHaveText("Calcul vérifié");
+  await page.getByText("Paramètres avancés", { exact: true }).click();
 }
 
 test("P1 atelier français, quatre couches alignées et capture réelle", async ({
@@ -353,7 +355,7 @@ test("P1 projet portable, round-trip et rejet version future", async ({
   await demo(page);
   await page.getByLabel("Nom du projet", { exact: true }).fill("Transfert ALE");
   await page.getByLabel("Angle total", { exact: true }).fill("60");
-  await page.getByRole("button", { name: "Exporter", exact: true }).click();
+  await page.getByRole("button", { name: "Paramètres", exact: true }).click();
   const downloading = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "Exporter le projet ALE", exact: true })
@@ -526,6 +528,7 @@ test("sélectionne T01 sur un Gerber utilisateur importé seul et invalide le ca
       mimeType: "text/plain",
       buffer: gerber,
     });
+  await page.getByText("Paramètres avancés", { exact: true }).click();
 
   const toolSelector = page.getByLabel("Outil d’usinage", { exact: true });
   await expect(page.getByLabel("Face d’usinage", { exact: true })).toHaveText(
@@ -575,6 +578,7 @@ test("crée directement l’isolation d’un unique Gerber B.Cu et explicite ses
       mimeType: "text/plain",
       buffer: gerber,
     });
+  await page.getByText("Paramètres avancés", { exact: true }).click();
 
   await expect(page.locator(".operation-list > div")).toHaveCount(1);
   await expect(page.getByLabel("Couche de l’opération")).toHaveValue(/.+/);
@@ -630,6 +634,7 @@ test("un Gerber renommé crée son isolation dès que son rôle B.Cu est identif
   await expect(page.locator(".operation-list > div")).toHaveCount(0);
   await page.getByLabel("Rôle Cuivre_CNC.gbr").selectOption("bottom");
   await expect(page.locator(".operation-list > div")).toHaveCount(1);
+  await page.getByText("Paramètres avancés", { exact: true }).click();
   await expect(page.getByLabel("Face d’usinage", { exact: true })).toHaveText(
     "Dessous · B.Cu",
   );

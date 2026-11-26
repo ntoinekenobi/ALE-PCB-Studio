@@ -53,7 +53,9 @@ export interface MachineProgramInput {
 }
 
 interface Props {
+  embedded?: boolean;
   initialPrograms: MachineProgramInput[];
+  selectedOperationId?: string;
   manufacturing: ManufacturingSetup;
   autoLevel: AutoLevelProjectState;
   referenceFingerprint: string;
@@ -144,7 +146,9 @@ function Preview({ report, stateIndex, diameter }: { report: GcodeReport; stateI
 }
 
 export function MachineWorkspace({
+  embedded = false,
   initialPrograms,
+  selectedOperationId,
   manufacturing,
   autoLevel,
   referenceFingerprint,
@@ -157,7 +161,7 @@ export function MachineWorkspace({
     [selected, setSelected] = useState(0),
     [profiles, setProfiles] = useState<MachineProfile[]>([cloneAleProfile(), cloneGenericProfile()]),
     [profile, setProfile] = useState<MachineProfile>(cloneAleProfile()),
-    [machineMode, setMachineMode] = useState<"virtual" | "real">("virtual"),
+    [machineMode, setMachineMode] = useState<"virtual" | "real">(embedded ? "real" : "virtual"),
     [baudRate, setBaudRate] = useState(115200),
     [snapshot, setSnapshot] = useState(emptySnapshot),
     [stateIndex, setStateIndex] = useState(0),
@@ -205,7 +209,13 @@ export function MachineWorkspace({
       secondFeed: 10,
     }),
     [message, setMessage] = useState(""),
-    [session, setSession] = useState<GrblSession | null>(null);
+    [session, setSession] = useState<GrblSession | null>(null),
+    [autoLevelEnabled, setAutoLevelEnabled] = useState(true),
+    [autoLevelOpen, setAutoLevelOpen] = useState(false),
+    [technicalOpen, setTechnicalOpen] = useState(false),
+    [zeroedAxes, setZeroedAxes] = useState({ x: false, y: false }),
+    [startedAt, setStartedAt] = useState<number | null>(null),
+    [elapsedSeconds, setElapsedSeconds] = useState(0);
   const transportRef = useRef<GrblTransport | null>(null),
     sessionRef = useRef<GrblSession | null>(null),
     completedProgramRef = useRef<string | null>(null),
@@ -253,6 +263,31 @@ export function MachineWorkspace({
         : null,
     [executionText, profile, manufacturing, toolDiameter],
   );
+
+  useEffect(() => {
+    setPrograms(initialPrograms);
+    if (selectedOperationId) {
+      const index = initialPrograms.findIndex(
+        (candidate) => candidate.operationId === selectedOperationId,
+      );
+      if (index >= 0) setSelected(index);
+    }
+  }, [initialPrograms, selectedOperationId]);
+
+  useEffect(() => {
+    if (!embedded || program?.kind !== "isolation") return;
+    setExecutionVariant(
+      autoLevelEnabled && compensatedRecord ? "compensated" : "original",
+    );
+  }, [embedded, autoLevelEnabled, compensatedRecord, program?.kind]);
+
+  useEffect(() => {
+    if (!startedAt || snapshot.state !== "Run") return;
+    const update = () => setElapsedSeconds((Date.now() - startedAt) / 1000);
+    update();
+    const timer = window.setInterval(update, 500);
+    return () => window.clearInterval(timer);
+  }, [startedAt, snapshot.state]);
 
   useEffect(() => {
     loadMachineProfiles()
@@ -423,7 +458,10 @@ export function MachineWorkspace({
     }));
     setMessage("Paramètres contrôleur copiés dans le profil sans convertir les courses configurées en limites physiques. Enregistrez le profil pour les persister.");
   };
-  const runProbe = (count = 1) => run(async () => {
+  const runProbe = (
+    count = 1,
+    confirmations?: { spindleStopped: boolean; directCopper: boolean },
+  ) => run(async () => {
     validateProbeSettings(probeSettings);
     if (
       realMode &&
@@ -447,8 +485,10 @@ export function MachineWorkspace({
     for (let index = 0; index < count; index++) {
       const results = await sessionRef.current!.probeZ({
         ...probeSettings,
-        spindleStoppedConfirmed: spindleStopped,
-        directCopperExperimentalConfirmed: directCopperConfirmed,
+        spindleStoppedConfirmed:
+          confirmations?.spindleStopped ?? spindleStopped,
+        directCopperExperimentalConfirmed:
+          confirmations?.directCopper ?? directCopperConfirmed,
       });
       const contact = results.at(-1);
       if (contact) values.push(contact.z - probeSettings.plateThickness);
@@ -469,7 +509,7 @@ export function MachineWorkspace({
       `${values.length} mesure(s) de palpage terminée(s). Z renouvelé pour ${program?.toolName ?? "l’outil"}, XY conservé. Retirer les pinces avant la broche.`,
     );
   });
-  const authorization = (dryRun: boolean) => ({
+  const authorization = (dryRun: boolean, physicalOverride = false) => ({
     analysisPassed: !!report && report.errors.length === 0,
     operationKind: (program?.kind === "drill" || program?.kind === "cutout"
       ? program.kind
@@ -478,18 +518,25 @@ export function MachineWorkspace({
     xyReferencePreserved,
     zReferenceConfirmed:
       program?.kind === "isolation"
-        ? !!compensatedRecord
+        ? autoLevelEnabled
+          ? !!compensatedRecord
+          : zReferenceToolId === program?.toolId
         : zReferenceToolId === program?.toolId,
-    pinsRemovedConfirmed: pinsRemoved,
-    physicalStopReady,
+    pinsRemovedConfirmed: pinsRemoved || physicalOverride,
+    physicalStopReady: physicalStopReady || physicalOverride,
     dryRun,
-    spindleRotationAuthorized: dryRun ? false : spindleRotationAuthorized,
+    spindleRotationAuthorized:
+      dryRun ? false : spindleRotationAuthorized || physicalOverride,
     experimentalTool:
       program?.kind === "drill" && program?.toolKind === "endmill",
-    experimentalToolConfirmed,
+    experimentalToolConfirmed: experimentalToolConfirmed || physicalOverride,
     outerCutLastConfirmed: outerCutReady,
   });
-  const startRealProgram = (dryRun: boolean) => run(async () => {
+  const startRealProgram = (
+    dryRun: boolean,
+    physicalOverride = false,
+    confirmationAlreadyGiven = false,
+  ) => run(async () => {
     if (!program || !executionText || !report) throw new Error("Programme absent");
     if (program.blockedReason)
       throw new Error(`Opération non préparée : ${program.blockedReason}`);
@@ -498,12 +545,19 @@ export function MachineWorkspace({
     if (!manufacturing.stockConfigured) throw new Error("Déclarer la plaque brute et ses fixations avant l’exécution réelle");
     if (
       program.kind === "isolation" &&
+      autoLevelEnabled &&
       (executionVariant !== "compensated" ||
         !compensatedRecord ||
         !autoLevel.map ||
         autoLevel.map.invalidatedReason)
     )
       throw new Error("Sélectionner un G-Code compensé lié à la carte Auto-Level valide");
+    if (
+      program.kind === "isolation" &&
+      !autoLevelEnabled &&
+      zReferenceToolId !== program.toolId
+    )
+      throw new Error("Effectuer le palpage Z avec l’outil sélectionné");
     if (program.kind !== "isolation" && executionVariant !== "original")
       throw new Error("Perçage et découpe utilisent leur G-Code original analysé");
     if (!xyReferencePreserved || !plateStationary)
@@ -524,15 +578,15 @@ export function MachineWorkspace({
     if (!outerCutReady)
       throw new Error("La découpe extérieure doit rester la dernière opération");
     if (report.errors.length) throw new Error(`Analyse bloquante : ${report.errors[0].message}`);
-    if (!pinsRemoved) throw new Error("Confirmer le retrait des pinces crocodiles");
-    if (!physicalStopReady) throw new Error("Confirmer l’accès à la coupure physique");
+    if (!pinsRemoved && !physicalOverride) throw new Error("Confirmer le retrait des pinces crocodiles");
+    if (!physicalStopReady && !physicalOverride) throw new Error("Confirmer l’accès à la coupure physique");
     let text = executionText;
     if (dryRun) {
       text = createDryRunProgram(executionText, dryRunOffset, {
         policy: "external", machine: profile, stock: manufacturing, toolDiameter, safeZ: .5, arcTolerance: .02,
       }).gcode;
     } else {
-      if (!spindleRotationAuthorized) throw new Error("Autorisation explicite de rotation de broche requise");
+      if (!spindleRotationAuthorized && !physicalOverride) throw new Error("Autorisation explicite de rotation de broche requise");
       text = addSpindleStabilization(executionText, spindleStabilization);
       const prepared = analyzeGcodeProgram(text, { policy: "external", machine: profile, stock: manufacturing, toolDiameter, safeZ: .5, arcTolerance: .02 });
       if (prepared.errors.length) throw new Error(`Programme avec stabilisation refusé : ${prepared.errors[0].message}`);
@@ -548,13 +602,15 @@ export function MachineWorkspace({
     const label = dryRun
       ? `parcours à vide ${program.operationName ?? program.name}, broche arrêtée, Z +${dryRunOffset} mm`
       : `${operationLabel} avec rotation de broche`;
-    if (!window.confirm(`Confirmer le lancement : ${label}.\nLa coupure physique doit rester accessible.`)) return;
+    if (!confirmationAlreadyGiven && !window.confirm(`Confirmer le lancement : ${label}.\nLa coupure physique doit rester accessible.`)) return;
     if (dryRun) await sessionRef.current!.stopSpindle();
-    sessionRef.current!.load(text, authorization(dryRun));
+    sessionRef.current!.load(text, authorization(dryRun, physicalOverride));
     activeRunKeyRef.current = programKey;
     activeRunDryRef.current = dryRun;
     completedProgramRef.current = null;
     markExecution(programKey, "pending");
+    setStartedAt(Date.now());
+    setElapsedSeconds(0);
     await sessionRef.current!.start();
     setMessage(
       dryRun
@@ -574,6 +630,119 @@ export function MachineWorkspace({
       setMessage(
         "Broche arrêtée et Z dégagé. Déplacez manuellement l’outil si nécessaire, sans redéfinir XY, puis confirmez le changement.",
       );
+    });
+
+  const launchBlocker = (() => {
+    if (!webSerialAvailable()) return "Utiliser un navigateur compatible Web Serial.";
+    if (!program || !report) return "Calculer les trajectoires.";
+    if (program.blockedReason) return `Corriger l’opération : ${program.blockedReason}`;
+    if (report.errors.length) return "Corriger les erreurs du G-Code.";
+    if (!manufacturing.stockConfigured) return "Configurer la plaque brute.";
+    if (!snapshot.connected) return "Connecter la CNC.";
+    if (!snapshot.realMotionArmed || !snapshot.positionConfirmed)
+      return "Préparer la CNC après connexion.";
+    if (!xyReferencePreserved) return "Définir le zéro XY.";
+    if (
+      program.kind === "isolation" &&
+      autoLevelEnabled &&
+      (!autoLevel.map || autoLevel.map.invalidatedReason || !compensatedRecord)
+    )
+      return "Effectuer l’Auto-Level et générer la compensation.";
+    if (
+      (!autoLevelEnabled || program.kind !== "isolation") &&
+      zReferenceToolId !== program.toolId
+    )
+      return "Effectuer le palpage Z.";
+    if (toolChangeRequired && (!toolChangePrepared || !toolChangedConfirmed))
+      return "Terminer le changement d’outil.";
+    if (
+      program.kind === "drill" &&
+      program.toolKind === "endmill" &&
+      !experimentalToolConfirmed
+    )
+      return "Confirmer l’utilisation expérimentale de cette fraise.";
+    if (!outerCutReady) return "Terminer les opérations précédentes.";
+    return null;
+  })();
+
+  const connectCompact = () =>
+    run(async () => {
+      if (snapshot.connected) {
+        await sessionRef.current!.disconnect();
+        return;
+      }
+      await sessionRef.current!.connect();
+      const result = await sessionRef.current!.runReadOnlyDiagnostic();
+      setDiagnostic(result);
+      if (
+        !window.confirm(
+          "CNC connectée et diagnostic GRBL terminé. Confirmer que la zone est dégagée avant d’autoriser les déplacements.",
+        )
+      )
+        return;
+      sessionRef.current!.armRealMotion(true);
+      setMessage("CNC prête. Définissez maintenant l’origine XY.");
+    });
+
+  const setCompactZero = (axes: ("X" | "Y" | "Z")[]) =>
+    run(async () => {
+      await sessionRef.current!.setWorkZero(axes);
+      if (axes.includes("X") || axes.includes("Y")) {
+        setZeroedAxes((current) => {
+          const next = {
+            x: current.x || axes.includes("X"),
+            y: current.y || axes.includes("Y"),
+          };
+          setXyReferencePreserved(next.x && next.y);
+          return next;
+        });
+        setPlateStationary(true);
+        invalidatePhysicalMap("Origine XY redéfinie");
+      }
+      if (axes.includes("Z")) setZReferenceToolId(program?.toolId ?? null);
+    });
+
+  const launchCompact = (dryRun: boolean) => {
+    if (launchBlocker) {
+      setMessage(launchBlocker);
+      return;
+    }
+    const action = dryRun ? "le parcours à vide" : "l’usinage réel";
+    if (
+      !window.confirm(
+        `Lancer ${action} ?\n\nConfirmez : plaque fixée, outil serré, pinces de palpage retirées, zone dégagée et coupure physique accessible.`,
+      )
+    )
+      return;
+    void startRealProgram(dryRun, true, true);
+  };
+
+  const runPerimeterCheck = () =>
+    run(async () => {
+      if (!program || !report) throw new Error("Calculer les trajectoires avant la vérification du périmètre");
+      if (!snapshot.realMotionArmed || !xyReferencePreserved)
+        throw new Error("Connecter la CNC et définir le zéro XY");
+      if (!window.confirm("Vérifier rapidement le périmètre, broche arrêtée et outil dégagé ?")) return;
+      const safe = Math.max(program.parameters?.safeZ ?? 2, 1),
+        { min, max } = report.bounds,
+        perimeter = [
+          "G17 G21 G90 G94",
+          "M5",
+          `G0 Z${safe.toFixed(3)}`,
+          `G0 X${min.x.toFixed(3)} Y${min.y.toFixed(3)}`,
+          `G0 X${max.x.toFixed(3)} Y${min.y.toFixed(3)}`,
+          `G0 X${max.x.toFixed(3)} Y${max.y.toFixed(3)}`,
+          `G0 X${min.x.toFixed(3)} Y${max.y.toFixed(3)}`,
+          `G0 X${min.x.toFixed(3)} Y${min.y.toFixed(3)}`,
+          "M30",
+        ].join("\n");
+      sessionRef.current!.load(perimeter, {
+        ...authorization(true, true),
+        analysisPassed: true,
+        zReferenceConfirmed: true,
+      });
+      await sessionRef.current!.start();
+      setMessage("Vérification rapide du périmètre lancée, broche arrêtée.");
     });
 
   useEffect(() => {
@@ -607,12 +776,126 @@ export function MachineWorkspace({
     snapshot.state,
   ]);
 
+  if (embedded) {
+    const autoLevelState = autoLevel.map?.invalidatedReason
+        ? "Invalide"
+        : compensatedRecord
+          ? "Terminé"
+          : autoLevel.map
+            ? "Mesuré · compensation à générer"
+            : "Non effectué",
+      operationLabel =
+        program?.kind === "drill"
+          ? "PERÇAGE"
+          : program?.kind === "cutout"
+            ? "DÉCOUPE"
+            : "GRAVURE",
+      remaining = Math.max(
+        0,
+        (program?.estimatedSeconds ?? 0) - elapsedSeconds,
+      );
+    return (
+      <section className="integrated-cnc" aria-label="Pilotage CNC intégré">
+        <header className="integrated-cnc-header">
+          <div>
+            <span className={`cnc-dot ${snapshot.connected ? "connected" : ""}`} />
+            <strong>CNC {snapshot.connected ? snapshot.state : "déconnectée"}</strong>
+            <small>{snapshot.firmware ?? "GRBL non identifié"}</small>
+          </div>
+          <div className="integrated-cnc-header-actions">
+            <button onClick={() => void connectCompact()} disabled={snapshot.commandInFlight || (!snapshot.connected && !webSerialAvailable())}>
+              {snapshot.connected ? "Déconnecter" : "Connecter la CNC"}
+            </button>
+            <button onClick={onClose} aria-label="Replier le panneau CNC">Replier</button>
+          </div>
+        </header>
+
+        <div className="integrated-cnc-grid">
+          <section className="cnc-coordinates" aria-label="Coordonnées CNC">
+            <h3>Position outil</h3>
+            {(["x", "y", "z"] as const).map((axis) => (
+              <output key={axis}><span>{axis.toUpperCase()}</span><b>{snapshot.wpos[axis].toFixed(3)}</b><small>mm</small></output>
+            ))}
+            <label>Pas
+              <select aria-label="Pas CNC intégré" value={jogStepPreset} onChange={(event)=>setJogStepPreset(event.target.value)}>
+                {[0.01,0.1,1,10].map(value=><option key={value} value={String(value)}>{value} mm</option>)}
+              </select>
+            </label>
+            <label>Vitesse
+              <input aria-label="Vitesse CNC intégrée" type="number" min="1" max="10000" value={jogFeed} onChange={(event)=>setJogFeed(event.target.valueAsNumber)}/>
+            </label>
+          </section>
+
+          <section className="cnc-jog" aria-label="Déplacements CNC">
+            <h3>Déplacements</h3>
+            {(["X","Y","Z"] as const).map((axis)=><div key={axis}>
+              <button disabled={!snapshot.realMotionArmed||snapshot.commandInFlight} onClick={()=>void run(()=>sessionRef.current!.jog(axis,-jogStep,jogFeed))}>{axis}−</button>
+              <button disabled={!snapshot.realMotionArmed||snapshot.commandInFlight} onClick={()=>void run(()=>sessionRef.current!.jog(axis,jogStep,jogFeed))}>{axis}+</button>
+            </div>)}
+            <div className="cnc-zero-buttons">
+              <button disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||snapshot.commandInFlight} onClick={()=>void setCompactZero(["X"])}>Zéro X</button>
+              <button disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||snapshot.commandInFlight} onClick={()=>void setCompactZero(["Y"])}>Zéro Y</button>
+              <button disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||snapshot.commandInFlight} onClick={()=>void setCompactZero(["X","Y"])}>Zéro XY</button>
+              <button disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||snapshot.commandInFlight} onClick={()=>void setCompactZero(["Z"])}>Zéro Z</button>
+            </div>
+          </section>
+
+          <section className="cnc-preparation" aria-label="Préparation CNC">
+            <h3>Préparation</h3>
+            <label>Palpage Z
+              <select aria-label="Mode de palpage intégré" value={probeSettings.mode} onChange={(event)=>setProbeSettings(current=>({...current,mode:event.target.value as ProbeSettings["mode"],plateThickness:event.target.value==="direct-copper"?0:profile.probePlateThickness??0.8}))}>
+                <option value="direct-copper">Cuivre direct</option>
+                <option value="plate">Plaque 0,80 mm</option>
+              </select>
+            </label>
+            <button disabled={!snapshot.realMotionArmed||snapshot.commandInFlight} onClick={()=>void runProbe(1,{spindleStopped:true,directCopper:true})}>Palper Z</button>
+            <label className="auto-level-toggle"><input type="checkbox" checked={autoLevelEnabled} onChange={(event)=>setAutoLevelEnabled(event.target.checked)}/> Auto-Level activé</label>
+            <button className={autoLevelState==="Terminé"?"ready":""} disabled={!snapshot.realMotionArmed} onClick={()=>setAutoLevelOpen(value=>!value)}>Auto-Level · {autoLevelState}</button>
+            <button disabled={!snapshot.connected||snapshot.state!=="Idle"} onClick={()=>void run(()=>sessionRef.current!.stopSpindle())}>Arrêter la broche</button>
+          </section>
+
+          <section className="cnc-run" aria-label="Lancement de la fabrication">
+            <div className="cnc-operation-summary">
+              <span>{operationLabel}</span>
+              <strong>{program?.operationName ?? "Aucune opération préparée"}</strong>
+              <small>{program?.toolName ?? "Choisir un outil"}{program?.toolReference?` · ${program.toolReference}`:""}</small>
+            </div>
+            {program?.kind==="drill"&&program.toolKind==="endmill"&&<label className="experimental-confirmation"><input type="checkbox" checked={experimentalToolConfirmed} onChange={(event)=>setExperimentalToolConfirmed(event.target.checked)}/> Utilisation expérimentale de cette fraise confirmée</label>}
+            {snapshot.total>0&&<div className="compact-progress">
+              <progress max={1} value={snapshot.progress}/>
+              <span>{Math.round(snapshot.progress*100)} % · écoulé {Math.round(elapsedSeconds)} s · restant estimé {Math.round(remaining)} s</span>
+              <span>Broche : {active?.spindle ?? (snapshot.state==="Run"?"programme":"arrêtée")}</span>
+            </div>}
+            <button className="launch-primary" disabled={!!launchBlocker||snapshot.state!=="Idle"} onClick={()=>launchCompact(false)}>LANCER {operationLabel === "GRAVURE" ? "LA GRAVURE" : operationLabel === "PERÇAGE" ? "LE PERÇAGE" : "LA DÉCOUPE"}</button>
+            {launchBlocker&&<p className="launch-blocker">À faire : {launchBlocker}</p>}
+            <div className="compact-run-actions">
+              <button disabled={!report||!snapshot.realMotionArmed||!xyReferencePreserved||snapshot.state!=="Idle"} onClick={()=>void runPerimeterCheck()}>Vérifier le périmètre</button>
+              <button disabled={!!launchBlocker||snapshot.state!=="Idle"} onClick={()=>launchCompact(true)}>Parcours à vide complet</button>
+              <button disabled={snapshot.state!=="Run"} onClick={()=>void run(()=>sessionRef.current!.pause())}>Pause</button>
+              <button disabled={snapshot.state!=="Hold"||snapshot.requiresReload} onClick={()=>void run(()=>sessionRef.current!.resume())}>Reprendre</button>
+              <button className="danger-action" disabled={!snapshot.connected} onClick={()=>void run(()=>sessionRef.current!.interrupt())}>Arrêter</button>
+            </div>
+          </section>
+        </div>
+
+        {message&&<p className="integrated-message" role="alert">{message}</p>}
+        {autoLevelOpen&&session&&<AutoLevelPanel session={session} snapshot={snapshot} program={program} manufacturing={manufacturing} autoLevel={autoLevel} referenceFingerprint={referenceFingerprint} onChange={onAutoLevelChange} onMessage={setMessage}/>}
+        <details className="technical-panel" open={technicalOpen} onToggle={(event)=>setTechnicalOpen(event.currentTarget.open)}>
+          <summary>Informations techniques</summary>
+          <p>Programme : {program?.name??"—"} · analyse {report?.errors.length??0} erreur(s) · {report?.warnings.length??0} avertissement(s)</p>
+          <p>Firmware : {diagnostic?.firmware??snapshot.firmware??"—"}</p>
+          <div className="grbl-console" role="log" aria-label="Console GRBL technique">{snapshot.log.map(entry=><div key={entry.id}><span>{entry.direction}</span> {entry.text}</div>)}</div>
+        </details>
+      </section>
+    );
+  }
+
   return (
     <section className="machine-workspace">
       <header className="machine-header">
         <div>
           <span className={realMode ? "real-machine-badge" : "virtual-machine-badge"}>{realMode ? "MACHINE RÉELLE · FABRICATION PCB COMPLÈTE" : "MACHINE VIRTUELLE"}</span>
-          <h2>{realMode ? "Atelier CNC 3018 · pilotage et cartographie" : "Simulation, qualification G-Code et Auto-Level"}</h2>
+          <h2>{realMode ? "Diagnostic CNC 3018 · pilotage et cartographie" : "Simulation, qualification G-Code et Auto-Level"}</h2>
           <p>{realMode ? "Isolation, perçage et découpe dans un référentiel XY commun, avec changement d’outil manuel protégé." : "Simulation complète sans port série ni mouvement physique."}</p>
         </div>
         <button onClick={onClose}>Retour à l’atelier</button>
@@ -695,7 +978,7 @@ export function MachineWorkspace({
           <div className="controller-title"><h3>Contrôleur GRBL</h3><span className={`controller-state ${snapshot.state.toLowerCase()}`}>{snapshot.state}</span></div>
           <label>Mode machine<select aria-label="Mode machine" value={machineMode} disabled={snapshot.connected} onChange={(event)=>setMachineMode(event.target.value as "virtual"|"real")}><option value="virtual">Machine virtuelle</option><option value="real">Machine réelle · Web Serial</option></select></label>
           {realMode && <label>Débit série<input aria-label="Débit série USB" type="number" min="1200" max="2000000" value={baudRate} disabled={snapshot.connected} onChange={(event)=>setBaudRate(event.target.valueAsNumber)} /></label>}
-          <p className={realMode ? "real-only" : "virtual-only"}>{realMode ? (webSerialAvailable() ? "WEB SERIAL DISPONIBLE · EXÉCUTION P6 SOUS CONFIRMATIONS" : "WEB SERIAL INDISPONIBLE DANS CE NAVIGATEUR") : "TRANSPORT VIRTUEL · AUCUN MATÉRIEL"}</p>
+          <p className={realMode ? "real-only" : "virtual-only"}>{realMode ? (webSerialAvailable() ? "WEB SERIAL DISPONIBLE · EXÉCUTION SOUS CONFIRMATIONS" : "WEB SERIAL INDISPONIBLE DANS CE NAVIGATEUR") : "TRANSPORT VIRTUEL · AUCUN MATÉRIEL"}</p>
           <div className="controller-actions">
             <button onClick={() => void run(() => sessionRef.current!.connect())} disabled={snapshot.connected || (realMode&&!webSerialAvailable())}>{realMode ? "Connecter USB" : "Connecter le simulateur"}</button>
             <button onClick={() => void run(() => sessionRef.current!.disconnect())} disabled={!snapshot.connected}>Déconnecter</button>
@@ -745,8 +1028,8 @@ export function MachineWorkspace({
             <p className={zReferenceToolId===program?.toolId?"safe":"warning"}>{zReferenceToolId===program?.toolId?"Référence Z confirmée pour cet outil":"Nouveau palpage Z requis avec cet outil"}</p>
             {program?.kind==="drill"&&program.toolKind==="endmill"&&<label className="experimental-confirmation"><input type="checkbox" checked={experimentalToolConfirmed} onChange={event=>setExperimentalToolConfirmed(event.target.checked)}/> J’autorise expérimentalement cette fraise coupe au centre pour les trous de diamètre exactement compatible ; ce n’est pas un foret PCB</label>}
             {program?.kind==="cutout"&&program.cutSide==="outer"&&<p className={outerCutReady?"safe":"danger"}>{outerCutReady?"Les opérations précédentes sont terminées : découpe extérieure déverrouillée.":"Découpe extérieure bloquée jusqu’à la fin de toutes les opérations précédentes."}</p>}
-            <label>Consigne broche S<input aria-label="Consigne broche P6" type="number" min="1" max="100000" value={spindleRpm} onChange={event=>setSpindleRpm(event.target.valueAsNumber)}/></label>
-            <label>Stabilisation avant usinage<input aria-label="Stabilisation broche P6" type="number" min="0" max="30" step=".5" value={spindleStabilization} onChange={event=>setSpindleStabilization(event.target.valueAsNumber)}/><span>s</span></label>
+            <label>Consigne broche S<input aria-label="Consigne broche" type="number" min="1" max="100000" value={spindleRpm} onChange={event=>setSpindleRpm(event.target.valueAsNumber)}/></label>
+            <label>Stabilisation avant usinage<input aria-label="Stabilisation broche" type="number" min="0" max="30" step=".5" value={spindleStabilization} onChange={event=>setSpindleStabilization(event.target.valueAsNumber)}/><span>s</span></label>
             <div className="spindle-actions"><button disabled={!snapshot.realMotionArmed||!pinsRemoved||!physicalStopReady||snapshot.state!=="Idle"} onClick={()=>void run(()=>sessionRef.current!.startSpindle(spindleRpm,pinsRemoved,physicalStopReady))}>Démarrer la broche M3</button><button disabled={!snapshot.connected||snapshot.state!=="Idle"} onClick={()=>void run(()=>sessionRef.current!.stopSpindle())}>Arrêter la broche M5</button></div>
             <label>Dégagement parcours à vide<input aria-label="Dégagement parcours à vide" type="number" min=".5" max="20" step=".5" value={dryRunOffset} onChange={event=>setDryRunOffset(event.target.valueAsNumber)}/></label>
             <button disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||!report||!!report.errors.length||!!program?.blockedReason||!plateStationary||!xyReferencePreserved||!pinsRemoved||!physicalStopReady||(program?.kind==="isolation"&&!compensatedRecord)||(program?.kind!=="isolation"&&zReferenceToolId!==program?.toolId)||(toolChangeRequired&&(!toolChangePrepared||!toolChangedConfirmed))||(program?.kind==="drill"&&program.toolKind==="endmill"&&!experimentalToolConfirmed)||!outerCutReady} onClick={()=>void startRealProgram(true)}>Lancer le parcours à vide</button>
@@ -769,7 +1052,7 @@ export function MachineWorkspace({
             <div className="zero-actions">{(["X","Y","Z"] as const).map(axis=><button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)} key={axis} onClick={()=>void run(async()=>{await sessionRef.current!.setWorkZero([axis]);invalidatePhysicalMap(`Origine ${axis} redéfinie`)})}>Zéro {axis}</button>)}<button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)} onClick={()=>void run(async()=>{await sessionRef.current!.setWorkZero(["X","Y"]);invalidatePhysicalMap("Origines XY redéfinies")})}>Zéro XY</button></div>
             {!realMode&&<button onClick={()=>void run(async()=>sessionRef.current!.confirmPosition())}>Confirmer position et espace virtuels</button>}
             <label>Dégagement retour origine<input aria-label="Dégagement retour origine" type="number" min="0.1" max="100" value={returnClearance} onChange={(event)=>setReturnClearance(event.target.valueAsNumber)} /></label>
-            <button disabled={realMode} onClick={()=>void run(()=>sessionRef.current!.returnToWorkOrigin(returnClearance))}>{realMode?"Retour origine désactivé en P4":"Retour XY0 après dégagement Z"}</button>
+            <button disabled={realMode} onClick={()=>void run(()=>sessionRef.current!.returnToWorkOrigin(returnClearance))}>{realMode?"Retour automatique désactivé":"Retour XY0 après dégagement Z"}</button>
           </div>
           <h3>Profil machine</h3>
           <select aria-label="Profil machine" value={profile.id} onChange={(event)=>{const value=profiles.find(item=>item.id===event.target.value);if(value)setProfile(value)}}>{profiles.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>
@@ -778,7 +1061,7 @@ export function MachineWorkspace({
           <label>Firmware déclaré<input aria-label="Firmware déclaré" placeholder="Inconnu — relever avec $I" value={profile.firmware??""} onChange={(event)=>changeProfile("firmware",event.target.value||null)} /></label>
           <label>Configuration de l’origine<select aria-label="Configuration de l’origine" value={profile.origin} onChange={(event)=>changeProfile("origin",event.target.value as MachineProfile["origin"])}><option value="unknown">Inconnue</option><option value="manual-xy">XY manuels · sans homing</option><option value="front-left-top">Avant gauche · dessus</option><option value="front-right-top">Avant droite · dessus</option><option value="center-top">Centre · dessus</option></select></label>
           {(["travelX","travelY","travelZ","maxFeedXY","maxFeedZ","acceleration","maxSpindle","rxBuffer","baudRate"] as const).map(key=><label key={key}>{key}<input aria-label={`Profil ${key}`} placeholder="Inconnu" type="number" value={profile[key]??""} onChange={(event)=>changeProfile(key,event.currentTarget.value===""?null:event.currentTarget.valueAsNumber)} /></label>)}
-          {(["limitsX","limitsY","limitsZ"] as const).map((axis)=>profile[axis]?<div className="profile-limits" key={axis}><span>{axis}</span>{(["min","max"] as const).map(edge=><label key={edge}>{edge}<input aria-label={`${axis} ${edge}`} type="number" value={profile[axis]![edge]} onChange={(event)=>changeLimit(axis,edge,event.target.valueAsNumber)} /></label>)}</div>:<div className="profile-limits unknown-limits" key={axis}><span>{axis}</span><em>Inconnues — diagnostic P4 requis</em></div>)}
+          {(["limitsX","limitsY","limitsZ"] as const).map((axis)=>profile[axis]?<div className="profile-limits" key={axis}><span>{axis}</span>{(["min","max"] as const).map(edge=><label key={edge}>{edge}<input aria-label={`${axis} ${edge}`} type="number" value={profile[axis]![edge]} onChange={(event)=>changeLimit(axis,edge,event.target.valueAsNumber)} /></label>)}</div>:<div className="profile-limits unknown-limits" key={axis}><span>{axis}</span><em>Inconnues — diagnostic requis</em></div>)}
           <label><input type="checkbox" checked={profile.limitSwitches} onChange={(event)=>changeProfile("limitSwitches",event.target.checked)} /> Fins de course présentes</label>
           <label><input type="checkbox" checked={profile.zProbe} onChange={(event)=>changeProfile("zProbe",event.target.checked)} /> Sonde Z présente</label>
           <label>Homing<select aria-label="Disponibilité du homing" value={profile.homingAvailable===null?"unknown":String(profile.homingAvailable)} onChange={(event)=>changeProfile("homingAvailable",event.target.value==="unknown"?null:event.target.value==="true")}><option value="unknown">Non confirmé</option><option value="false">Indisponible</option><option value="true">Disponible</option></select></label>
@@ -786,7 +1069,7 @@ export function MachineWorkspace({
           <button onClick={()=>{const copy={...structuredClone(profile),id:`machine-${crypto.randomUUID()}`,name:`${profile.name} · copie`,updatedAt:new Date().toISOString()};setProfiles(current=>[...current,copy]);setProfile(copy)}}>Dupliquer le profil</button>
           <button onClick={()=>void run(async()=>{const valid=validateMachineProfile(profile),next=profiles.some(item=>item.id===valid.id)?profiles.map(item=>item.id===valid.id?valid:item):[...profiles,valid];await saveMachineProfiles(next);setProfiles(next);setMessage("Profil machine enregistré localement.")})}>Enregistrer le profil</button>
           <section className="probe-preparation" aria-label="Préparation du palpage">
-            <h3>{realMode?"Palpage Z simple · P4C":"Palpage · préparation synthétique"}</h3>
+            <h3>{realMode?"Palpage Z simple":"Palpage · préparation synthétique"}</h3>
             <p className={realMode?"real-only":"virtual-only"}>{realMode?"G38.2 APRÈS ARMEMENT ET CONFIRMATIONS · BROCHE INTERDITE":"AUCUN G38.2 · AUCUN MOUVEMENT RÉEL"}</p>
             <label>Mode<select aria-label="Mode de palpage préparé" value={probeSettings.mode} onChange={(event)=>setProbeSettings(current=>({...current,mode:event.target.value as ProbeSettings["mode"],plateThickness:event.target.value==="direct-copper"?0:profile.probePlateThickness??0.8}))}><option value="plate">Plaque métallique</option><option value="direct-copper">Cuivre direct · à qualifier</option></select></label>
             <label>Épaisseur de contact<input aria-label="Épaisseur de contact" type="number" min="0" max="20" step="0.01" value={probeSettings.plateThickness} disabled={probeSettings.mode==="direct-copper"} onChange={(event)=>setProbeSettings(current=>({...current,plateThickness:event.target.valueAsNumber}))} /></label>
@@ -806,7 +1089,7 @@ export function MachineWorkspace({
               {repeatability&&<div className="repeatability-results"><span>Mesures : {probeMeasurements.map(value=>value.toFixed(4)).join(" · ")} mm</span><span>Min {repeatability.min.toFixed(4)} · max {repeatability.max.toFixed(4)}</span><span>Moyenne {repeatability.mean.toFixed(4)} · σ {repeatability.standardDeviation.toFixed(4)}</span><span>Écart maximal {repeatability.maxSpread.toFixed(4)} mm</span></div>}
               <p className="emergency-warning">Après le palpage : retirer obligatoirement les deux pinces crocodiles avant toute future utilisation de la broche.</p>
             </>}
-            <div className="probe-statuses"><span>Entrée PROBE : {snapshot.probeActive===null?"non lue":snapshot.probeActive?"ACTIVE":"inactive"}</span><span>Cuivre direct : validé matériellement en P4</span><span>Palpage simple et répétabilité directement accessibles</span></div>
+            <div className="probe-statuses"><span>Entrée PROBE : {snapshot.probeActive===null?"non lue":snapshot.probeActive?"ACTIVE":"inactive"}</span><span>Cuivre direct : disponible</span><span>Palpage simple et répétabilité directement accessibles</span></div>
           </section>
           <h3>Console {realMode?"GRBL réelle":"virtuelle"}</h3>
           <div className="grbl-console" role="log" aria-label={realMode?"Console GRBL réelle":"Console GRBL virtuelle"}>{snapshot.log.map(entry=><div key={entry.id}><span>{entry.direction}</span> {entry.text}</div>)}</div>

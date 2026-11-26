@@ -21,16 +21,21 @@ Date logicielle : 25 novembre 2026. Branche : `codex/p6-real-pcb-manufacturing`.
 - parcours à vide avec broche neutralisée et décalage Z positif ;
 - refus défensif des commandes `$`, G10, G28 et G30 dans un programme réel ;
 - analyse des limites connues, de la plaque brute et des zones de fixation avant chargement.
+- atelier unique avec panneau CNC compact, coordonnées, jogs, origines, palpage, Auto-Level, progression et lancement directement accessibles ;
+- sélection automatique du G-Code compensé lorsque la carte Auto-Level et la compensation sont valides ;
+- motif précis affiché lorsqu’un lancement est indisponible ;
+- vérification rapide du périmètre sans rotation de broche, en complément du parcours à vide complet ;
+- console, diagnostics détaillés, simulateur historique et exemples conservés dans des sections techniques repliées.
 
 ## Validation logicielle
 
 - `npm run check` : réussi ; frontières du moteur et Web Serial intactes ;
 - `npm test` : 131/131 ;
 - `npm run build` : réussi ;
-- Playwright production : 34/34 ;
-- Playwright développement : 34/34.
+- Playwright production : 35/35 ;
+- Playwright développement : 35/35.
 
-Les tests P6 vérifient le relèvement Z et la neutralisation de broche, les confirmations obligatoires, le streaming réel mocké, l’état final `Idle`, M3/M5 et le désarmement sur erreur. Ils couvrent également T02 à Ø1,000 mm exact, le peck drilling sans G81/G83, le refus d’une substitution de diamètre, le dégagement d’outil sans commande XY et le verrouillage de la découpe extérieure. Un scénario navigateur importe un jeu utilisateur simple face renommé et prépare ses sept opérations. Les tests utilisent exclusivement un port Web Serial simulé. Codex n’a contacté aucune CNC.
+Les tests P6 vérifient le relèvement Z et la neutralisation de broche, la confirmation de sécurité consolidée, le streaming réel mocké, l’état final `Idle`, M3/M5 et le désarmement sur erreur. Ils couvrent également T02 à Ø1,000 mm exact, le peck drilling sans G81/G83, le refus d’une substitution de diamètre, le dégagement d’outil sans commande XY et le verrouillage de la découpe extérieure. Un scénario navigateur part d’un projet vide, importe un Gerber utilisateur et parcourt toute la chaîne intégrée jusqu’au lancement mocké. Un autre contrôle le périmètre sans aucune commande M3/M4. Les tests utilisent exclusivement un port Web Serial simulé. Codex n’a contacté aucune CNC.
 
 ## Invariants de sécurité
 

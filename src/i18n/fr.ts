@@ -74,7 +74,7 @@ export const fr = {
   empty: "Glissez vos fichiers Gerber et Excellon ici",
   emptyHelp:
     "Toutes les couches gardent leurs coordonnées d’origine. Aucun fichier n’est envoyé sur un serveur.",
-  samples: "Circuits de qualification",
+  samples: "Exemples techniques",
   inspect: "Inspecter le G-Code",
   selectedOperation: "Opération sélectionnée",
   noOperation: "Ajoutez une couche cuivre et une opération d’isolation.",
@@ -82,7 +82,7 @@ export const fr = {
   panHelp:
     "Molette : zoom · glisser : déplacement · Maj/glisser : déplacement en mode mesure",
   notices: "Licences des composants",
-  lab: "Laboratoire ALP-0B",
+  lab: "Laboratoire technique",
   nameProject: "Nom du projet",
   confirmDiscard:
     "Des modifications ne sont pas enregistrées. Continuer et les abandonner ?",

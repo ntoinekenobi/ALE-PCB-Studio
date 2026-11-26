@@ -35,7 +35,7 @@ Date logicielle : 25 novembre 2026. Branche : `codex/p6-real-pcb-manufacturing`.
 - suppression des cases de qualification et du préréglage de test 20 × 20 mm ; les contrôles M5, PROBE, alarmes et déconnexion restent exécutés par le moteur GRBL.
 - grille Auto-Level calculée dans la plaque réelle avec marge intérieure réglable, écart numérique entre points, total X × Y et durée lisible ; suppression des coordonnées min/max manuelles.
 - lancement Auto-Level toujours accessible hors cartographie active : un clic expose le blocage exact sans mouvement au lieu de laisser un bouton grisé sans explication.
-- marge appliquée symétriquement aux quatre côtés sans déplacement du Gerber ; origine bas-gauche conservée, cadre utile visible sur le PCB et trajectoires superposées à la carte Auto-Level.
+- fichier Gerber source conservé ; la marge translate le repère CNC commun à toutes les opérations. Avec 100 × 70 mm et 3 mm, le point source X3 Y3 devient X0 Y0 CNC, la grille couvre X0–94/Y0–64 et aucun palpage n’atteint le bord physique. Le cadre utile reste visible sur le PCB et les trajectoires sont superposées à la carte Auto-Level.
 - compensation limitée aux trajectoires qui atteignent le cuivre : les rapides de sécurité hors grille restent inchangés, sans extrapolation Z.
 - une compensation refusée conserve désormais la carte multipoint valide au lieu de la déclarer à tort incomplète.
 - pourtour extérieur d’un plan de masse exclu de l’isolation lorsqu’il existe des parcours internes ; Gerber original et opération Edge.Cuts inchangés.
@@ -43,7 +43,7 @@ Date logicielle : 25 novembre 2026. Branche : `codex/p6-real-pcb-manufacturing`.
 ## Validation logicielle
 
 - `npm run check` : réussi ; frontières du moteur et Web Serial intactes ;
-- `npm test` : 135/135 ;
+- `npm test` : 136/136 ;
 - `npm run build` : réussi ;
 - Playwright production : 35/35 ;
 - Playwright développement : 35/35.

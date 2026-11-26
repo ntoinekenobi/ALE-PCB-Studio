@@ -5,7 +5,7 @@ Ce module transforme une grille de contacts Z en correction locale des trajectoi
 ## Utilisation dans l’atelier
 
 1. Importer le Gerber, calculer la gravure, connecter la CNC et définir l’origine XY.
-2. Ouvrir **Auto-Level**. Le Gerber et son origine XY restent inchangés. La grille est simplement inscrite dans la plaque : une plaque 100 × 70 avec 3 mm de marge donne X 3–97 et Y 3–67.
+2. Ouvrir **Auto-Level**. Le fichier Gerber reste strictement inchangé. La marge définit l’origine de travail CNC : sur une plaque 100 × 70 avec 3 mm de marge, le point physique/source X3 Y3 devient le zéro CNC X0 Y0. La grille CNC couvre alors X0–94 et Y0–64, ce qui correspond physiquement à X3–97 et Y3–67 sur la plaque.
 3. Régler si nécessaire la marge intérieure et l’écart entre les points. ALE affiche immédiatement X × Y, le nombre total de points et la durée estimée en minutes. Les boutons 5, 10 et 15 mm servent de raccourcis.
 4. Laisser **Cuivre direct** ou choisir la plaque acier. Les vitesses et courses restent disponibles sous **Réglages avancés**.
 5. Placer la pointe au-dessus du cuivre, dans la course de recherche, puis cliquer **Lancer l’Auto-Level**.
@@ -17,7 +17,9 @@ Après une erreur, une alarme ou une déconnexion, ALE arrête la mesure et dés
 
 ## Zone, sécurité et références
 
-- La zone utile retire la marge sur chacun des quatre côtés sans translater le dessin. Elle est visible en pointillés sur la vue du PCB ; seules les trajectoires qui atteignent le cuivre doivent rester à l’intérieur.
+- Le Gerber source n’est ni déplacé, ni redimensionné, ni réécrit. Pour l’usinage, la même translation est appliquée au cuivre, aux perçages, aux contours, aux trajectoires et aux zones de fixation : `X CNC = X source − (origine plaque X + marge)` et de même en Y.
+- La plaque apparaît donc de X−marge à Xlargeur−marge dans le repère CNC. Le cadre utile de mesure et de coupe commence toujours à X0 Y0 et finit à `largeur − 2 × marge`, `hauteur − 2 × marge`.
+- Le cadre utile est visible en pointillés sur la vue du PCB ; seules les trajectoires qui atteignent le cuivre doivent rester à l’intérieur. Aucun point de palpage n’est placé sur le bord physique de la plaque.
 - L’écart entre points est modifiable de 2 à 50 mm. Les bords du cadre utile sont toujours inclus ; 10 mm est proposé par défaut pour éviter une cartographie inutilement longue.
 - Une zone hors plaque brute déclarée ou comportant un point dans une zone de fixation est bloquée.
 - Les limites X/Y/Z du profil sont contrôlées si elles sont connues. Sur la CNC sans fins de course, les limites inconnues ne sont jamais inventées : l’opérateur reste responsable de la course physique disponible.

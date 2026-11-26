@@ -6,6 +6,7 @@ import { compensateGcodeWithHeightMap, type CompensationResult } from "../probe/
 import { heightMapStats, invalidateHeightMap, type HeightMap } from "../probe/height-map";
 import { planProbeGrid, type ProbeArea, type ProbeSettings } from "../probe/planning";
 import type { AutoLevelProjectState, ManufacturingSetup } from "../project/model";
+import { usefulWorkArea, workOrigin } from "../project/transforms";
 import type { MachineProgramInput } from "./MachineWorkspace";
 
 interface Props {
@@ -94,11 +95,10 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
   },[snapshot.connected,snapshot.positionConfirmed,snapshot.realMotionArmed,snapshot.state,autoLevel,onChange]);
   const area=useMemo<ProbeArea|null>(()=>{
     if(!manufacturing.stockConfigured||manufacturing.stockWidth<=0||manufacturing.stockHeight<=0||margin<0)return null;
-    const minX=manufacturing.stockOriginX+margin,maxX=manufacturing.stockOriginX+manufacturing.stockWidth-margin,
-      minY=manufacturing.stockOriginY+margin,maxY=manufacturing.stockOriginY+manufacturing.stockHeight-margin;
+    const {minX,maxX,minY,maxY}=usefulWorkArea(manufacturing);
     return maxX>minX&&maxY>minY?{minX,maxX,minY,maxY}:null;
   },[manufacturing.stockConfigured,manufacturing.stockHeight,manufacturing.stockOriginX,manufacturing.stockOriginY,manufacturing.stockWidth,margin]);
-  const plan=useMemo(()=>{try{return area?planProbeGrid(area,spacing,manufacturing.forbiddenZones,settings):null}catch{return null}},[area,spacing,manufacturing.forbiddenZones,settings]);
+  const plan=useMemo(()=>{try{const origin=workOrigin(manufacturing),zones=manufacturing.forbiddenZones.map(zone=>({...zone,x:zone.x-origin.x,y:zone.y-origin.y}));return area?planProbeGrid(area,spacing,zones,settings):null}catch{return null}},[area,spacing,manufacturing,settings]);
   const cutSegments=useMemo(()=>program?analyzeGcodeProgram(program.text,{policy:"external"}).segments.filter(segment=>!segment.rapid&&Math.min(segment.from.z,segment.to.z)<0):[],[program]);
   const programBounds=useMemo(()=>{
     const points=cutSegments.flatMap(segment=>[segment.from,segment.to]);
@@ -196,12 +196,12 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
     <div className="auto-level-grid">
       <div className="auto-level-controls">
         <h3>Mesure</h3>
-        <label>Marge intérieure<input aria-label="Marge intérieure de cartographie" type="number" min="0" max="50" step="0.5" value={margin} onChange={event=>Number.isFinite(event.target.valueAsNumber)&&updateMargin(event.target.valueAsNumber)}/><small>Cette réserve est retirée sur chacun des quatre côtés sans déplacer le Gerber.</small></label>
+        <label>Marge intérieure<input aria-label="Marge intérieure de cartographie" type="number" min="0" max="50" step="0.5" value={margin} onChange={event=>Number.isFinite(event.target.valueAsNumber)&&updateMargin(event.target.valueAsNumber)}/><small>Le Gerber reste inchangé. Le zéro CNC est placé à cette distance des bords gauche et bas.</small></label>
         {(Math.abs(manufacturing.placementX)>1e-9||Math.abs(manufacturing.placementY)>1e-9)&&<div className="placement-warning"><strong>Le Gerber est actuellement décalé de X{manufacturing.placementX.toFixed(3)} / Y{manufacturing.placementY.toFixed(3)} mm.</strong><button onClick={onResetPlacement}>Remettre le Gerber à ses coordonnées d’origine</button></div>}
         <label>Écart entre les points<input aria-label="Espacement de cartographie" type="number" min="2" max="50" step="0.5" value={spacing} onChange={event=>setSpacing(event.target.valueAsNumber)}/><small>Plus l’écart est grand, plus la mesure est rapide.</small></label>
         <div className="spacing-presets" aria-label="Raccourcis d’espacement">{[5,10,15].map(value=><button key={value} className={spacing===value?"selected":""} onClick={()=>setSpacing(value)}>{value} mm</button>)}</div>
         <p className="grid-summary">{plan?`${plan.x.length} × ${plan.y.length} = ${plan.measurableCount} points · ${readableDuration(plan.estimatedSeconds)}`:manufacturing.stockConfigured?"Marge trop grande pour cette plaque":"Renseigner les dimensions de la plaque"}</p>
-        {area&&<p className="work-area">Zone utile : {area.minX.toFixed(1)} à {area.maxX.toFixed(1)} mm en X · {area.minY.toFixed(1)} à {area.maxY.toFixed(1)} mm en Y</p>}
+        {area&&<p className="work-area">Zone CNC mesurée : {area.minX.toFixed(1)} à {area.maxX.toFixed(1)} mm en X · {area.minY.toFixed(1)} à {area.maxY.toFixed(1)} mm en Y</p>}
         {programBounds&&area&&!programFitsArea&&<p className="warning">La gravure dépasse ce cadre utile. Réduisez la marge ou corrigez les dimensions de plaque.</p>}
         <label>Mode<select aria-label="Mode Auto-Level" value={settings.mode} onChange={event=>setSettings(value=>({...value,mode:event.target.value as ProbeSettings["mode"],plateThickness:event.target.value==="direct-copper"?0:.8}))}><option value="direct-copper">Cuivre direct · validé</option><option value="plate">Plaque acier</option></select></label>
         <details className="auto-level-advanced"><summary>Réglages avancés</summary>

@@ -16,7 +16,11 @@ import {
   type Project,
 } from "../../src/project/model";
 import { prepareManufacturingChain } from "../../src/project/manufacturing-chain";
-import { synchronizeOperationSides } from "../../src/project/transforms";
+import {
+  synchronizeOperationSides,
+  usefulWorkArea,
+  workOrigin,
+} from "../../src/project/transforms";
 import { makeZip } from "../../src/project/zip";
 
 const read = (name: string) =>
@@ -75,6 +79,28 @@ function add(
 }
 
 describe("P2 coupon KiCad et transformations", () => {
+  it("décale le repère CNC de la marge sans déplacer les coordonnées source", () => {
+    const project = coupon();
+    project.manufacturing.stockWidth = 100;
+    project.manufacturing.stockHeight = 70;
+    project.manufacturing.probeMargin = 3;
+    const layer = project.layers.find((candidate) => candidate.kind === "top")!;
+    const source = parseLayer(layer);
+    const operation = add(project, "isolation", "top");
+    const result = calculateWorkshop(project, operation.id);
+
+    expect(workOrigin(project.manufacturing)).toEqual({ x: 3, y: 3 });
+    expect(usefulWorkArea(project.manufacturing)).toEqual({
+      minX: 0,
+      minY: 0,
+      maxX: 94,
+      maxY: 64,
+    });
+    expect(result.cam.board.bounds.minX).toBeCloseTo(source.bounds.minX - 3, 6);
+    expect(result.cam.board.bounds.minY).toBeCloseTo(source.bounds.minY - 3, 6);
+    expect(parseLayer(layer).bounds).toEqual(source.bounds);
+  });
+
   it("importe les faces, trois diamètres PTH, les NPTH et deux contours fermés", () => {
     const project = coupon(),
       top = parseLayer(project.layers.find((layer) => layer.kind === "top")!),
@@ -110,9 +136,19 @@ describe("P2 coupon KiCad et transformations", () => {
     project.manufacturing.bottomTransform = "mirror-x";
     operation.side = "bottom";
     const result = calculateWorkshop(project, operation.id);
-    expect(result.cam.board.bounds.minX).toBeCloseTo(80 - raw.bounds.maxX, 4);
-    expect(result.cam.board.bounds.maxX).toBeCloseTo(80 - raw.bounds.minX, 4);
-    expect(result.cam.board.bounds.minY).toBeCloseTo(raw.bounds.minY, 4);
+    const origin = workOrigin(project.manufacturing);
+    expect(result.cam.board.bounds.minX).toBeCloseTo(
+      80 - raw.bounds.maxX - origin.x,
+      4,
+    );
+    expect(result.cam.board.bounds.maxX).toBeCloseTo(
+      80 - raw.bounds.minX - origin.x,
+      4,
+    );
+    expect(result.cam.board.bounds.minY).toBeCloseTo(
+      raw.bounds.minY - origin.y,
+      4,
+    );
     expect(bottom.text).toBe(before);
     expect(result.geometryReport.join(" ")).toMatch(/gauche\/droite/);
     expect(result.cam.exportAllowed).toBe(true);
@@ -125,17 +161,24 @@ describe("P2 coupon KiCad et transformations", () => {
       operation = add(project, "isolation", "bottom");
     project.manufacturing.bottomTransform = "mirror-y";
     const result = calculateWorkshop(project, operation.id);
+    const origin = workOrigin(project.manufacturing);
     const axisY = 30;
     const rawPoint = raw.copper[0].outer[0];
-    const expectedY = 2 * axisY - rawPoint.y;
+    const expectedY = 2 * axisY - rawPoint.y - origin.y;
     const transformedYs = result.cam.board.copper.flatMap((polygon) =>
       polygon.outer.map((point) => point.y),
     );
     expect(
       transformedYs.some((y) => Math.abs(y - expectedY) < 0.0001),
     ).toBe(true);
-    expect(result.cam.board.bounds.minX).toBeCloseTo(raw.bounds.minX, 4);
-    expect(result.cam.board.bounds.maxX).toBeCloseTo(raw.bounds.maxX, 4);
+    expect(result.cam.board.bounds.minX).toBeCloseTo(
+      raw.bounds.minX - origin.x,
+      4,
+    );
+    expect(result.cam.board.bounds.maxX).toBeCloseTo(
+      raw.bounds.maxX - origin.x,
+      4,
+    );
     expect(result.geometryReport.join(" ")).toMatch(/haut\/bas/);
     expect(result.cam.analysis.segments.length).toBeGreaterThan(0);
   });
@@ -167,7 +210,8 @@ describe("P2 coupon KiCad et transformations", () => {
     const isolated = calculateWorkshop(project, isolation.id);
     const drilled = calculateWorkshop(project, drilling.id);
     const cut = calculateWorkshop(project, cutout.id);
-    const expectedDrillX = 80 - rawDrills[0].x;
+    const expectedDrillX =
+      80 - rawDrills[0].x - workOrigin(project.manufacturing).x;
     expect(
       drilled.cam.board.drills.some(
         (hole) => Math.abs(hole.x - expectedDrillX) < 0.0001,
@@ -253,8 +297,8 @@ describe("P2 perçage, découpe et lot d’usinage", () => {
       ),
       xs = cut.flatMap((segment) => [segment.from.x, segment.to.x]);
     expect(result.passes).toBe(4);
-    expect(Math.min(...xs)).toBeCloseTo(9.5, 2);
-    expect(Math.max(...xs)).toBeCloseTo(70.5, 2);
+    expect(Math.min(...xs)).toBeCloseTo(6.5, 2);
+    expect(Math.max(...xs)).toBeCloseTo(67.5, 2);
     expect(result.cam.analysis.minZ).toBe(-1.7);
     expect(
       cut.some(

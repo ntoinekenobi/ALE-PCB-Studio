@@ -12,6 +12,8 @@ import { simulationPosition } from "../project/simulation";
 import {
   copperTransformLabel,
   transformPoint,
+  usefulWorkArea,
+  workOrigin,
 } from "../project/transforms";
 import { t } from "../i18n/fr";
 
@@ -102,6 +104,16 @@ export function BoardStage({
           : 0;
     })();
   const transformedView = display.viewMode !== "source";
+  const machiningView = display.viewMode === "machining";
+  const origin=workOrigin(manufacturing), usefulArea=usefulWorkArea(manufacturing);
+  const viewOffset={
+    x:manufacturing.placementX-(machiningView?origin.x:0),
+    y:manufacturing.placementY-(machiningView?origin.y:0),
+  };
+  const stockViewOrigin={
+    x:manufacturing.stockOriginX-(machiningView?origin.x:0),
+    y:manufacturing.stockOriginY-(machiningView?origin.y:0),
+  };
   const displayPoint = (point: Point): Point => {
     if (!transformedView) return point;
     return transformPoint(point, {
@@ -113,8 +125,8 @@ export function BoardStage({
         manufacturing.bottomTransform === "mirror-y",
       axisX: mirrorAxis,
       axisY: mirrorAxisY,
-      offsetX: manufacturing.placementX,
-      offsetY: manufacturing.placementY,
+      offsetX: viewOffset.x,
+      offsetY: viewOffset.y,
     });
   };
   const fit = () => {
@@ -130,8 +142,8 @@ export function BoardStage({
       displayPoint({x:g.bounds.maxX,y:g.bounds.maxY}),
     ]);
     if(transformedView&&manufacturing.stockConfigured)points.push(
-      {x:manufacturing.stockOriginX,y:manufacturing.stockOriginY},
-      {x:manufacturing.stockOriginX+manufacturing.stockWidth,y:manufacturing.stockOriginY+manufacturing.stockHeight},
+      {x:stockViewOrigin.x,y:stockViewOrigin.y},
+      {x:stockViewOrigin.x+manufacturing.stockWidth,y:stockViewOrigin.y+manufacturing.stockHeight},
     );
     const x0 = Math.min(...points.map(point=>point.x)),
       x1 = Math.max(...points.map(point=>point.x)),
@@ -159,7 +171,7 @@ export function BoardStage({
   useEffect(() => {
     fit();
     setPoints([]);
-  }, [geometry,display.viewMode,manufacturing.stockConfigured,manufacturing.stockWidth,manufacturing.stockHeight,manufacturing.stockOriginX,manufacturing.stockOriginY,manufacturing.placementX,manufacturing.placementY,manufacturing.bottomTransform]);
+  }, [geometry,display.viewMode,manufacturing.stockConfigured,manufacturing.stockWidth,manufacturing.stockHeight,manufacturing.stockOriginX,manufacturing.stockOriginY,manufacturing.probeMargin,manufacturing.placementX,manufacturing.placementY,manufacturing.bottomTransform]);
   useEffect(() => {
     const el = host.current!;
     const wheel = (e: WheelEvent) => {
@@ -237,14 +249,14 @@ export function BoardStage({
       ctx.strokeStyle = "#8ba0aa";
       ctx.lineWidth = 1.5 / camera.scale;
       ctx.fillRect(
-        manufacturing.stockOriginX,
-        manufacturing.stockOriginY,
+        stockViewOrigin.x,
+        stockViewOrigin.y,
         manufacturing.stockWidth,
         manufacturing.stockHeight,
       );
       ctx.strokeRect(
-        manufacturing.stockOriginX,
-        manufacturing.stockOriginY,
+        stockViewOrigin.x,
+        stockViewOrigin.y,
         manufacturing.stockWidth,
         manufacturing.stockHeight,
       );
@@ -254,8 +266,8 @@ export function BoardStage({
         ctx.lineWidth=1.5/camera.scale;
         ctx.setLineDash([5/camera.scale,3/camera.scale]);
         ctx.strokeRect(
-          manufacturing.stockOriginX+margin,
-          manufacturing.stockOriginY+margin,
+          machiningView?usefulArea.minX:manufacturing.stockOriginX+margin,
+          machiningView?usefulArea.minY:manufacturing.stockOriginY+margin,
           manufacturing.stockWidth-2*margin,
           manufacturing.stockHeight-2*margin,
         );
@@ -263,11 +275,12 @@ export function BoardStage({
       }
     }
     for (const zone of transformedView ? manufacturing.forbiddenZones : []) {
+      const zoneX=zone.x-(machiningView?origin.x:0),zoneY=zone.y-(machiningView?origin.y:0);
       ctx.fillStyle = "#ff596955";
       ctx.strokeStyle = "#ff7783";
       ctx.lineWidth = 1.5 / camera.scale;
-      ctx.fillRect(zone.x, zone.y, zone.width, zone.height);
-      ctx.strokeRect(zone.x, zone.y, zone.width, zone.height);
+      ctx.fillRect(zoneX, zoneY, zone.width, zone.height);
+      ctx.strokeRect(zoneX, zoneY, zone.width, zone.height);
     }
     const drawSet = (polys: CopperPolygon[], color: string, alpha = 1) => {
       ctx.fillStyle = color;
@@ -576,8 +589,8 @@ export function BoardStage({
             ? "Vue originale · coordonnées du fichier Gerber · aucune transformation"
             : `${display.viewMode === "physical" ? "Vue physique côté cuivre" : "Vue d’usinage et G-Code"} · ${operation?.side === "bottom" ? copperTransformLabel(manufacturing.bottomTransform) : "Aucune transformation — face F.Cu"}`}
         </span>
-        {transformedView&&manufacturing.stockConfigured&&<span data-testid="usable-area">Cadre utile : X{(manufacturing.stockOriginX+manufacturing.probeMargin).toFixed(1)}–{(manufacturing.stockOriginX+manufacturing.stockWidth-manufacturing.probeMargin).toFixed(1)} · Y{(manufacturing.stockOriginY+manufacturing.probeMargin).toFixed(1)}–{(manufacturing.stockOriginY+manufacturing.stockHeight-manufacturing.probeMargin).toFixed(1)} mm · marge {manufacturing.probeMargin.toFixed(1)} mm</span>}
-        {transformedView&&Math.abs(manufacturing.placementX)<1e-9&&Math.abs(manufacturing.placementY)<1e-9&&<span data-testid="gerber-origin">Gerber non déplacé · origine XY conservée en bas à gauche</span>}
+        {transformedView&&manufacturing.stockConfigured&&<span data-testid="usable-area">{machiningView?`Cadre utile CNC : X${usefulArea.minX.toFixed(1)}–${usefulArea.maxX.toFixed(1)} · Y${usefulArea.minY.toFixed(1)}–${usefulArea.maxY.toFixed(1)} mm`:`Cadre utile physique : X${(manufacturing.stockOriginX+manufacturing.probeMargin).toFixed(1)}–${(manufacturing.stockOriginX+manufacturing.stockWidth-manufacturing.probeMargin).toFixed(1)} · Y${(manufacturing.stockOriginY+manufacturing.probeMargin).toFixed(1)}–${(manufacturing.stockOriginY+manufacturing.stockHeight-manufacturing.probeMargin).toFixed(1)} mm`} · marge {manufacturing.probeMargin.toFixed(1)} mm</span>}
+        {transformedView&&Math.abs(manufacturing.placementX)<1e-9&&Math.abs(manufacturing.placementY)<1e-9&&<span data-testid="gerber-origin">{machiningView?`Zéro CNC = point Gerber X${origin.x.toFixed(1)} Y${origin.y.toFixed(1)} · source inchangée`:`Gerber non déplacé · origine source en bas à gauche`}</span>}
       </div>
     </section>
   );

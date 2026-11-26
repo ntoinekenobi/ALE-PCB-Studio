@@ -103,6 +103,18 @@ function downloadBlob(name: string, blob: Blob) {
 }
 const fileStem = (name: string) =>
   name.replace(/[^\p{L}\p{N}_-]/gu, "-").slice(0, 80) || "projet";
+const cuttingDiameter = (
+  tool: ToolProfile | undefined,
+  operation: Project["operations"][number],
+) => {
+  if (!tool) return 1;
+  if (tool.kind !== "vbit") return tool.diameter;
+  return Math.min(
+    tool.diameter,
+    tool.tipDiameter +
+      2 * operation.params.depth * Math.tan((tool.angle * Math.PI) / 360),
+  );
+};
 
 export default function App() {
   const developerMode = new URLSearchParams(window.location.search).get("developer") === "1";
@@ -503,7 +515,7 @@ export default function App() {
           operationName: selected.name,
           name: value.programName,
           text: value.cam.gcode,
-          toolDiameter: selectedTool?.diameter ?? 1,
+          toolDiameter: cuttingDiameter(selectedTool, selected),
           toolId: selected.toolId,
           toolName: selectedTool?.name ?? "Outil absent",
           toolKind: selectedTool?.kind,
@@ -808,7 +820,7 @@ export default function App() {
           operationName: operation.name,
           name: value.programName,
           text: value.cam.gcode,
-          toolDiameter: selectedTool?.diameter ?? 1,
+          toolDiameter: cuttingDiameter(selectedTool, operation),
           toolId: operation.toolId,
           toolName: selectedTool?.name ?? "Outil absent",
           toolKind: selectedTool?.kind,
@@ -839,7 +851,7 @@ export default function App() {
           operationName: operation.name,
           name: operation.name,
           text: "",
-          toolDiameter: selectedTool?.diameter ?? 1,
+          toolDiameter: cuttingDiameter(selectedTool, operation),
           toolId: operation.toolId,
           toolName: selectedTool?.name ?? "Outil absent",
           toolKind: selectedTool?.kind,
@@ -1846,10 +1858,14 @@ export default function App() {
           referenceFingerprint={projectPhysicalFingerprint(project)}
           initialExecutionStates={executionStates}
           onAutoLevelChange={(autoLevel) => edit((value) => ({ ...value, autoLevel }), false)}
-          onProbeMarginChange={(probeMargin) => edit((value) => ({
-            ...value,
-            manufacturing: { ...value.manufacturing, probeMargin },
-          }), false)}
+          onProbeMarginChange={(probeMargin) => {
+            if (current.current.manufacturing.probeMargin === probeMargin)
+              return;
+            edit((value) => ({
+              ...value,
+              manufacturing: { ...value.manufacturing, probeMargin },
+            }));
+          }}
           onResetPlacement={() => edit((value) => ({
             ...value,
             manufacturing: { ...value.manufacturing, placementX: 0, placementY: 0 },
@@ -2020,7 +2036,15 @@ export default function App() {
         </Modal>
       )}
       {dialog === "settings" && (
-        <Modal title={t("settings")} close={() => setDialog(null)} wide>
+        <Modal
+          title={t("settings")}
+          close={() => {
+            setDialog(null);
+            if (machineOpen)
+              void preparePrograms(current.current, false, true);
+          }}
+          wide
+        >
           <h3>{t("preferences")}</h3>
           {(["grid", "paths", "rapids", "swept", "compare"] as const).map(
             (key) => (

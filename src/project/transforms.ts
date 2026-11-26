@@ -1,5 +1,5 @@
 import type { Point } from "../cam/contracts";
-import type { Layer, Operation } from "./model";
+import type { Layer, ManufacturingSetup, Operation } from "./model";
 
 export type CopperTransform = "none" | "mirror-x" | "mirror-y";
 
@@ -10,6 +10,23 @@ export interface ResolvedTransform {
   axisY: number;
   offsetX: number;
   offsetY: number;
+}
+
+export function workOrigin(manufacturing: ManufacturingSetup): Point {
+  if (!manufacturing.stockConfigured) return { x: 0, y: 0 };
+  return {
+    x: manufacturing.stockOriginX + manufacturing.probeMargin,
+    y: manufacturing.stockOriginY + manufacturing.probeMargin,
+  };
+}
+
+export function usefulWorkArea(manufacturing: ManufacturingSetup) {
+  return {
+    minX: 0,
+    minY: 0,
+    maxX: manufacturing.stockWidth - 2 * manufacturing.probeMargin,
+    maxY: manufacturing.stockHeight - 2 * manufacturing.probeMargin,
+  };
 }
 
 export function copperTransformLabel(transform: CopperTransform): string {

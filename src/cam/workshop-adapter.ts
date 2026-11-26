@@ -48,6 +48,8 @@ import { parseGerberJob } from "../project/detection";
 import {
   copperTransformLabel,
   transformPoint,
+  usefulWorkArea,
+  workOrigin,
 } from "../project/transforms";
 import { validateParams, validateTool } from "../project/validation";
 
@@ -242,6 +244,7 @@ function sourceMirrorAxes(project: Project, source: Layer) {
 
 function operationTransform(project: Project, op: Operation, source: Layer) {
   const axes = sourceMirrorAxes(project, source);
+  const origin = workOrigin(project.manufacturing);
   return {
     mirrorX:
       op.side === "bottom" &&
@@ -251,8 +254,8 @@ function operationTransform(project: Project, op: Operation, source: Layer) {
       project.manufacturing.bottomTransform === "mirror-y",
     axisX: axes.x,
     axisY: axes.y,
-    offsetX: project.manufacturing.placementX,
-    offsetY: project.manufacturing.placementY,
+    offsetX: project.manufacturing.placementX - origin.x,
+    offsetY: project.manufacturing.placementY - origin.y,
   };
 }
 
@@ -301,12 +304,15 @@ function validateWorkspace(
   analysis: ReturnType<typeof analyzeGcode>,
   toolRadius = 0,
 ): string[] {
-  const m = project.manufacturing,
-    warnings: string[] = [],
-    minX = m.stockOriginX,
-    minY = m.stockOriginY,
-    maxX = minX + m.stockWidth,
-    maxY = minY + m.stockHeight;
+  const m = project.manufacturing;
+  const area = usefulWorkArea(m);
+  const origin = workOrigin(m);
+  const warnings: string[] = [];
+  const
+    minX = area.minX,
+    minY = area.minY,
+    maxX = area.maxX,
+    maxY = area.maxY;
   if (
     m.stockConfigured &&
     analysis.segments.some((segment) => {
@@ -328,8 +334,8 @@ function validateWorkspace(
         (segment) =>
           Math.min(segment.from.z, segment.to.z) < 0 &&
           segmentTouchesRect(segment.from, segment.to, {
-            x: zone.x - toolRadius,
-            y: zone.y - toolRadius,
+            x: zone.x - origin.x - toolRadius,
+            y: zone.y - origin.y - toolRadius,
             width: zone.width + 2 * toolRadius,
             height: zone.height + 2 * toolRadius,
           }),
@@ -502,10 +508,7 @@ function calculateDrilling(
     throw new Error(
       `Aucun trou Excellon Ø${op.params.targetDiameter.toFixed(3)} mm.`,
     );
-  const ordered = orderPoints(holes, {
-      x: project.manufacturing.stockOriginX,
-      y: project.manufacturing.stockOriginY,
-    }),
+  const ordered = orderPoints(holes, { x: 0, y: 0 }),
     segments: ToolpathSegment[] = ordered.map((index) => {
       const hole = holes[index];
       const peckDepth = op.params.peckDepth;
@@ -913,6 +916,7 @@ export function calculateWorkshop(
       `Face : ${op.side}`,
       `Transformation effective : ${op.side === "bottom" ? copperTransformLabel(project.manufacturing.bottomTransform) : "Aucune transformation — face F.Cu"}`,
       `Placement XY : ${project.manufacturing.placementX.toFixed(3)} / ${project.manufacturing.placementY.toFixed(3)} mm`,
+      `Origine CNC : point source X${workOrigin(project.manufacturing).x.toFixed(3)} Y${workOrigin(project.manufacturing).y.toFixed(3)} mm`,
       `Largeur d’isolation : ${(
         diameter *
         (1 + 0.5 * (passes - 1))
@@ -1009,7 +1013,7 @@ export function calculateManufacturingPackage(
     `Projet : ${project.name}`,
     `Plaque brute : ${project.manufacturing.stockWidth} × ${project.manufacturing.stockHeight} × ${project.manufacturing.stockThickness} mm`,
     `Cuivre : ${project.manufacturing.copperThickness} mm`,
-    `Origine : X${project.manufacturing.stockOriginX} Y${project.manufacturing.stockOriginY}, Z0 au dessus du cuivre`,
+    `Origine CNC XY : point source X${workOrigin(project.manufacturing).x} Y${workOrigin(project.manufacturing).y}, Z0 au-dessus du cuivre`,
     `Transformation B.Cu configurée : ${copperTransformLabel(project.manufacturing.bottomTransform)}`,
     "",
     "## Ordre des opérations",

@@ -67,8 +67,8 @@ test("parcours utilisateur vide jusqu’au lancement de sa gravure sur transport
   const cnc = page.getByRole("region", { name: "Pilotage CNC intégré" });
   await expect(cnc.getByText("Dimensions de plaque non renseignées", { exact: true })).toBeVisible();
   await cnc.getByRole("button", { name: "Renseigner les dimensions", exact: true }).click();
-  await page.getByLabel("Largeur de plaque", { exact: true }).fill("20");
-  await page.getByLabel("Hauteur de plaque", { exact: true }).fill("20");
+  await page.getByLabel("Largeur de plaque", { exact: true }).fill("30");
+  await page.getByLabel("Hauteur de plaque", { exact: true }).fill("30");
   await page.getByLabel("Épaisseur de plaque", { exact: true }).fill("1.6");
   await page.getByRole("button", { name: "Fermer", exact: true }).click();
   await page.getByRole("button", { name: "Calculer les trajectoires", exact: true }).click();
@@ -100,8 +100,11 @@ test("un projet préparé se cartographie puis lance la gravure compensée depui
   await cnc.getByRole("button", { name: "Zéro XY", exact: true }).click();
   await cnc.getByRole("button", { name: /Auto-Level · Non effectué/ }).click();
   const panel = page.getByRole("region", { name: "Auto-Level" });
-  await panel.getByLabel("Zone de cartographie").selectOption("automatic");
-  await panel.getByLabel("Espacement de cartographie").selectOption("10");
+  await expect(panel.getByLabel("Zone de cartographie")).toHaveCount(0);
+  await panel.getByLabel("Marge intérieure de cartographie").fill("3");
+  await panel.getByLabel("Espacement de cartographie").fill("10");
+  await expect(panel.getByText(/\d+ × \d+ = \d+ points · environ/)).toBeVisible();
+  await expect(panel.getByText(/Zone utile : .* en X · .* en Y/)).toBeVisible();
   await expect(panel.getByText("Test 20 × 20 mm · 25 points", { exact: true })).toHaveCount(0);
   await expect(panel.getByLabel("Broche arrêtée et zone libre", { exact: true })).toHaveCount(0);
   await expect(panel.getByRole("button", { name: /Sonde ouverte|Contact outil-cuivre|Retour inactif/ })).toHaveCount(0);

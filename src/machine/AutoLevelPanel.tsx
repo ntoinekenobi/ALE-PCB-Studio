@@ -65,9 +65,7 @@ function Map3D({ map, amplification }: { map: HeightMap; amplification: number }
 }
 
 export function AutoLevelPanel({ session, snapshot, program, manufacturing, autoLevel, referenceFingerprint, onChange, onMessage }: Props) {
-  const [areaMode,setAreaMode]=useState<"automatic"|"manual">("automatic"),
-    [manualArea,setManualArea]=useState<ProbeArea>({minX:0,maxX:20,minY:0,maxY:20}),
-    [spacing,setSpacing]=useState(10), [segmentLength,setSegmentLength]=useState(.25),
+  const [margin,setMargin]=useState(3), [spacing,setSpacing]=useState(10), [segmentLength,setSegmentLength]=useState(.25),
     [settings,setSettings]=useState<ProbeSettings>({mode:"direct-copper",plateThickness:0,searchFeed:50,maxTravel:5,retractHeight:2,doubleProbe:false,secondFeed:10}),
     [referenceKey,setReferenceKey]=useState<string|null>(null),
     [progress,setProgress]=useState({completed:0,total:0,running:false}),
@@ -89,18 +87,20 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
       (!snapshot.connected||!snapshot.positionConfirmed||["Alarm","Error","Interrupted","Disconnected"].includes(snapshot.state))
     ) onChange({...autoLevel,map:invalidateHeightMap(autoLevel.map,"Référence physique perdue, désarmée ou incertaine"),compensatedPrograms:[]});
   },[snapshot.connected,snapshot.positionConfirmed,snapshot.realMotionArmed,snapshot.state,autoLevel,onChange]);
-  const automaticArea=useMemo<ProbeArea|null>(()=>{
-    if(!program)return null; const report=analyzeGcodeProgram(program.text,{policy:"external"});
-    if(!report.segments.length)return null;
-    return {minX:report.bounds.min.x,maxX:report.bounds.max.x,minY:report.bounds.min.y,maxY:report.bounds.max.y};
+  const area=useMemo<ProbeArea|null>(()=>{
+    if(!manufacturing.stockConfigured||manufacturing.stockWidth<=0||manufacturing.stockHeight<=0||margin<0)return null;
+    const minX=manufacturing.stockOriginX,maxX=manufacturing.stockOriginX+manufacturing.stockWidth-2*margin,
+      minY=manufacturing.stockOriginY,maxY=manufacturing.stockOriginY+manufacturing.stockHeight-2*margin;
+    return maxX>minX&&maxY>minY?{minX,maxX,minY,maxY}:null;
+  },[manufacturing.stockConfigured,manufacturing.stockHeight,manufacturing.stockOriginX,manufacturing.stockOriginY,manufacturing.stockWidth,margin]);
+  const plan=useMemo(()=>{try{return area?planProbeGrid(area,spacing,manufacturing.forbiddenZones,settings):null}catch{return null}},[area,spacing,manufacturing.forbiddenZones,settings]);
+  const programBounds=useMemo(()=>{
+    if(!program)return null;
+    const report=analyzeGcodeProgram(program.text,{policy:"external"});
+    return report.segments.length?report.bounds:null;
   },[program]);
-  const area=areaMode==="automatic"?(automaticArea??manualArea):manualArea;
-  const plan=useMemo(()=>{try{return planProbeGrid(area,spacing,manufacturing.forbiddenZones,settings)}catch{return null}},[area,spacing,manufacturing.forbiddenZones,settings]);
+  const programFitsArea=!!area&&!!programBounds&&programBounds.min.x>=area.minX-1e-6&&programBounds.max.x<=area.maxX+1e-6&&programBounds.min.y>=area.minY-1e-6&&programBounds.max.y<=area.maxY+1e-6;
   const map=autoLevel.map, stats=map?heightMapStats(map):null;
-  const areaWithinStock=!manufacturing.stockConfigured||(
-    area.minX>=manufacturing.stockOriginX&&area.maxX<=manufacturing.stockOriginX+manufacturing.stockWidth&&
-    area.minY>=manufacturing.stockOriginY&&area.maxY<=manufacturing.stockOriginY+manufacturing.stockHeight
-  );
   const currentReferenceKey=JSON.stringify(settings);
   const referenceReady=referenceKey===currentReferenceKey&&snapshot.connected&&snapshot.realMotionArmed&&snapshot.positionConfirmed;
   const referenceBlocker=!session?"CNC non connectée":!snapshot.connected?"CNC non connectée":!snapshot.realMotionArmed?"Mouvements CNC non disponibles":null;
@@ -134,8 +134,8 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
     setError("");setCompensation(null);setLive([]);
     if(!session){setError("Session GRBL absente");return}
     if(!plan){setError("Plan de cartographie absent ou invalide");return}
-    if(areaMode==="automatic"&&!program){setError("Un programme G-Code est requis uniquement pour calculer la zone automatique");return}
-    if(!areaWithinStock){setError("La zone de cartographie dépasse la plaque brute déclarée");return}
+    if(!program){setError("Calculer la gravure avant l’Auto-Level");return}
+    if(!programFitsArea){setError("La gravure sort du cadre utile : réduire la marge ou corriger les dimensions de plaque");return}
     if(plan.blockedCount){setError("La grille contient des points dans une zone interdite ; ajuster la zone ou les fixations");return}
     if(!snapshot.realMotionArmed){setError("Armer les mouvements réels avant la cartographie");return}
     const measured:HeightMapMeasurement[]=[];setProgress({completed:0,total:plan.measurableCount,running:true});
@@ -161,16 +161,16 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
     try{setError("");if(!map||!program)throw new Error("Carte ou programme absent");if(map.referenceFingerprint!==referenceFingerprint)throw new Error("Carte issue d’un autre état du projet");if(map.toolId!==(program.toolId??"unknown"))throw new Error("La référence outil ne correspond pas au programme sélectionné");const result=compensateGcodeWithHeightMap(program.text,map,{maxSegmentLength:segmentLength,toolDiameter:program.toolDiameter??1,toolAngle:program.toolAngle??0,toolTipDiameter:program.toolTipDiameter??0,stock:manufacturing});setCompensation(result);const record={name:program.name,toolId:program.toolId??"unknown",originalGcode:program.text,compensatedGcode:result.compensated,mapId:map.id,createdAt:new Date().toISOString(),segmentLength,analysisErrors:result.compensatedAnalysis.errors.map(item=>item.message)},others=autoLevel.compensatedPrograms.filter(item=>item.name!==program.name);onChange({map,compensatedPrograms:[...others,record]});onMessage("G-Code compensé vérifié sans erreur.") }catch(caught){setError(caught instanceof Error?caught.message:String(caught))}
   };
   return <section className="auto-level-panel" aria-label="Auto-Level">
-    <header><div><span>AUTO-LEVEL</span><h2>Mesurer la surface du cuivre</h2><p>Le logiciel contrôle la CNC puis mesure automatiquement la zone du circuit.</p></div>{progress.running&&<strong>{progress.completed}/{progress.total}</strong>}</header>
+    <header><div><span>AUTO-LEVEL</span><h2>Mesurer la surface du cuivre</h2><p>La grille reste à l’intérieur de la plaque selon la marge choisie.</p></div>{progress.running&&<strong>{progress.completed}/{progress.total}</strong>}</header>
     <div className="auto-level-grid">
       <div className="auto-level-controls">
         <h3>Mesure</h3>
-        <label>Zone<select aria-label="Zone de cartographie" value={areaMode} onChange={event=>setAreaMode(event.target.value as typeof areaMode)}><option value="automatic">Circuit complet</option><option value="manual">Zone personnalisée</option></select></label>
-        {areaMode==="automatic"&&!program&&<p className="warning">Chargez un programme pour la zone automatique, ou utilisez le rectangle manuel.</p>}
-        {areaMode==="manual"&&<div className="area-fields">{(["minX","maxX","minY","maxY"] as const).map(field=><label key={field}>{field}<input aria-label={`Zone ${field}`} type="number" step="0.1" value={manualArea[field]} onChange={event=>setManualArea(value=>({...value,[field]:event.target.valueAsNumber}))}/></label>)}</div>}
-        <label>Précision<select aria-label="Espacement de cartographie" value={spacing} onChange={event=>setSpacing(Number(event.target.value))}><option value="10">Rapide · pas de 10 mm</option><option value="5">Précis · pas de 5 mm</option><option value="2.5">Très précis · pas de 2,5 mm</option></select></label>
-        <p>{plan?`${plan.measurableCount} points · ${readableDuration(plan.estimatedSeconds)}`:"Zone invalide"}</p>
-        {!areaWithinStock&&<p className="warning">Zone hors de la plaque brute déclarée</p>}
+        <label>Marge intérieure<input aria-label="Marge intérieure de cartographie" type="number" min="0" max="50" step="0.5" value={margin} onChange={event=>setMargin(event.target.valueAsNumber)}/><small>X0/Y0 est le coin intérieur ; la même réserve est gardée au bord opposé.</small></label>
+        <label>Écart entre les points<input aria-label="Espacement de cartographie" type="number" min="2" max="50" step="0.5" value={spacing} onChange={event=>setSpacing(event.target.valueAsNumber)}/><small>Plus l’écart est grand, plus la mesure est rapide.</small></label>
+        <div className="spacing-presets" aria-label="Raccourcis d’espacement">{[5,10,15].map(value=><button key={value} className={spacing===value?"selected":""} onClick={()=>setSpacing(value)}>{value} mm</button>)}</div>
+        <p className="grid-summary">{plan?`${plan.x.length} × ${plan.y.length} = ${plan.measurableCount} points · ${readableDuration(plan.estimatedSeconds)}`:manufacturing.stockConfigured?"Marge trop grande pour cette plaque":"Renseigner les dimensions de la plaque"}</p>
+        {area&&<p className="work-area">Zone utile : {area.minX.toFixed(1)} à {area.maxX.toFixed(1)} mm en X · {area.minY.toFixed(1)} à {area.maxY.toFixed(1)} mm en Y</p>}
+        {programBounds&&area&&!programFitsArea&&<p className="warning">La gravure dépasse ce cadre utile. Réduisez la marge ou corrigez les dimensions de plaque.</p>}
         <label>Mode<select aria-label="Mode Auto-Level" value={settings.mode} onChange={event=>setSettings(value=>({...value,mode:event.target.value as ProbeSettings["mode"],plateThickness:event.target.value==="direct-copper"?0:.8}))}><option value="direct-copper">Cuivre direct · validé</option><option value="plate">Plaque acier</option></select></label>
         <details className="auto-level-advanced"><summary>Réglages avancés</summary>
           <label>Épaisseur<input aria-label="Épaisseur Auto-Level" type="number" step=".01" disabled={settings.mode==="direct-copper"} value={settings.plateThickness} onChange={event=>setSettings(value=>({...value,plateThickness:event.target.valueAsNumber}))}/></label>
@@ -179,7 +179,7 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
           <label>Recherche max<input aria-label="Recherche maximale Auto-Level" type="number" value={settings.maxTravel} onChange={event=>setSettings(value=>({...value,maxTravel:event.target.valueAsNumber}))}/></label>
         </details>
         {referenceBlocker&&<p className="warning">{referenceBlocker}</p>}
-        <button className="auto-level-primary" disabled={!!referenceBlocker||!plan||!areaWithinStock||(areaMode==="automatic"&&!program)||progress.running} onClick={()=>void runAutoLevel()}>Lancer l’Auto-Level</button>
+        <button className="auto-level-primary" disabled={!!referenceBlocker||!plan||!program||!programFitsArea||progress.running} onClick={()=>void runAutoLevel()}>Lancer l’Auto-Level</button>
         <div className="map-actions"><button disabled={!progress.running} onClick={()=>void session?.cancelHeightMapping()}>Arrêter</button><button disabled={!selectedPoint||!referenceReady||progress.running} onClick={()=>void remeasure()}>Remesurer le point</button></div>
         <progress max={Math.max(1,progress.total)} value={progress.completed}/>
       </div>

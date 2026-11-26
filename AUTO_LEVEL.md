@@ -5,8 +5,8 @@ Ce module transforme une grille de contacts Z en correction locale des trajectoi
 ## Utilisation dans l’atelier
 
 1. Importer le Gerber, calculer la gravure, connecter la CNC et définir l’origine XY.
-2. Ouvrir **Auto-Level**. La zone du circuit est sélectionnée automatiquement.
-3. Choisir **Rapide · 10 mm**, **Précis · 5 mm** ou **Très précis · 2,5 mm**. Le nombre de points et la durée estimée sont affichés en minutes.
+2. Ouvrir **Auto-Level**. X0/Y0 est considéré comme le coin intérieur choisi sur la plaque. La grille retire deux fois la marge aux dimensions physiques afin de conserver la même réserve au bord opposé : une plaque 100 × 70 avec 3 mm de marge donne X 0–94 et Y 0–64.
+3. Régler si nécessaire la marge intérieure et l’écart entre les points. ALE affiche immédiatement X × Y, le nombre total de points et la durée estimée en minutes. Les boutons 5, 10 et 15 mm servent de raccourcis.
 4. Laisser **Cuivre direct** ou choisir la plaque acier. Les vitesses et courses restent disponibles sous **Réglages avancés**.
 5. Placer la pointe au-dessus du cuivre, dans la course de recherche, puis cliquer **Lancer l’Auto-Level**.
 6. ALE vérifie l’état réel de la broche et de PROBE, établit Z0, mesure la grille et génère le G-Code compensé sans demander de confirmations intermédiaires.
@@ -17,8 +17,8 @@ Après une erreur, une alarme ou une déconnexion, ALE arrête la mesure et dés
 
 ## Zone, sécurité et références
 
-- **Automatique** reprend les bornes XY du programme sélectionné. **Rectangle manuel** accepte min/max X et Y.
-- Les espacements proposés sont 10, 5 et 2,5 mm. Les bords du rectangle sont toujours inclus. Le mode 10 mm est proposé par défaut pour éviter une cartographie inutilement longue.
+- La zone utile part de X0/Y0, déjà placé à l’intérieur du premier bord, et s’arrête avant le bord opposé. Il n’existe plus de rectangle min/max à saisir.
+- L’écart entre points est modifiable de 2 à 50 mm. Les bords du cadre utile sont toujours inclus ; 10 mm est proposé par défaut pour éviter une cartographie inutilement longue.
 - Une zone hors plaque brute déclarée ou comportant un point dans une zone de fixation est bloquée.
 - Les limites X/Y/Z du profil sont contrôlées si elles sont connues. Sur la CNC sans fins de course, les limites inconnues ne sont jamais inventées : l’opérateur reste responsable de la course physique disponible.
 - La carte est liée à l’empreinte du projet, à la plaque, au repère physique et à l’outil. Changement de projet, origine, palpage simple, reset, désarmement, alarme, interruption, déconnexion ou nouvelle session : la carte est conservée comme trace mais marquée invalide et les programmes compensés sont supprimés.

@@ -31,6 +31,8 @@ Date logicielle : 25 novembre 2026. Branche : `codex/p6-real-pcb-manufacturing`.
 - confirmation des dimensions de la plaque directement dans le panneau CNC, suivie d’un recalcul automatique ;
 - suppression de l’ancien brut générique 100 × 80 × 1,6 mm : toute plaque réelle doit être renseignée explicitement ;
 - exports `.nc` et ZIP de fabrication sans noms ni avertissements hérités des phases de simulation.
+- Auto-Level ramené à une action d’atelier : zone du circuit par défaut, trois niveaux de précision, durée lisible, Z0, carte et compensation enchaînés automatiquement ;
+- suppression des cases de qualification et du préréglage de test 20 × 20 mm ; les contrôles M5, PROBE, alarmes et déconnexion restent exécutés par le moteur GRBL.
 
 ## Validation logicielle
 

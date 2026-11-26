@@ -128,9 +128,11 @@ export function planProbeGrid(
   }));
   const measurableCount = points.filter((point) => point.blockedBy === null).length,
     blockedCount = points.length - measurableCount,
-    probeSeconds = settings.maxTravel / settings.searchFeed * 60 + settings.retractHeight / settings.searchFeed * 60,
+    expectedProbeTravel = Math.min(settings.maxTravel, settings.retractHeight + 0.5),
+    rapidFeedEstimate = 600,
+    probeSeconds = expectedProbeTravel / settings.searchFeed * 60 + settings.retractHeight / rapidFeedEstimate * 60,
     secondSeconds = settings.doubleProbe
-      ? settings.retractHeight / settings.searchFeed * 60 + settings.maxTravel / settings.secondFeed * 60
+      ? settings.retractHeight / rapidFeedEstimate * 60 + expectedProbeTravel / settings.secondFeed * 60
       : 0,
     xyDistance = points.slice(1).reduce((sum, point, index) => {
       const previous = points[index];

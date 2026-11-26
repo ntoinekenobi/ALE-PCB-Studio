@@ -214,7 +214,7 @@ export function MachineWorkspace({
     }),
     [message, setMessage] = useState(""),
     [session, setSession] = useState<GrblSession | null>(null),
-    [autoLevelEnabled, setAutoLevelEnabled] = useState(true),
+    [autoLevelEnabled] = useState(true),
     [autoLevelOpen, setAutoLevelOpen] = useState(false),
     [technicalOpen, setTechnicalOpen] = useState(false),
     [zeroedAxes, setZeroedAxes] = useState({ x: false, y: false }),
@@ -861,7 +861,7 @@ export function MachineWorkspace({
               </select>
             </label>
             <button disabled={!snapshot.realMotionArmed||snapshot.commandInFlight} onClick={()=>void runProbe(1,{spindleStopped:true,directCopper:true})}>Palper Z</button>
-            <label className="auto-level-toggle"><input type="checkbox" checked={autoLevelEnabled} onChange={(event)=>setAutoLevelEnabled(event.target.checked)}/> Auto-Level activé</label>
+            <span className="auto-level-status">Auto-Level {autoLevelEnabled?"utilisé pour la gravure":"désactivé"}</span>
             <button className={autoLevelState==="Terminé"?"ready":""} disabled={!snapshot.realMotionArmed} onClick={()=>setAutoLevelOpen(value=>!value)}>Auto-Level · {autoLevelState}</button>
             <button disabled={!snapshot.connected||snapshot.state!=="Idle"} onClick={()=>void run(()=>sessionRef.current!.stopSpindle())}>Arrêter la broche</button>
             {(!manufacturing.stockConfigured||manufacturing.stockWidth<=0||manufacturing.stockHeight<=0||manufacturing.stockThickness<=0)&&<div className="stock-confirmation">

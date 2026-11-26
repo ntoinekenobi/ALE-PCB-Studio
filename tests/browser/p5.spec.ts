@@ -53,7 +53,7 @@ test("le panneau principal indique immédiatement pourquoi la fabrication est bl
 });
 
 test("parcours utilisateur vide jusqu’au lancement de sa gravure sur transport simulé", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   await installSerialMock(page);
   await page.goto("/");
   await page.getByLabel("Importer Gerber et Excellon", { exact: true }).setInputFiles({
@@ -75,9 +75,9 @@ test("parcours utilisateur vide jusqu’au lancement de sa gravure sur transport
   page.once("dialog", dialog=>dialog.accept());
   await cnc.getByRole("button", { name: "Connecter la CNC", exact: true }).click();
   await cnc.getByRole("button", { name: "Zéro XY", exact: true }).click();
-  await cnc.getByText("Auto-Level activé", { exact: true }).click();
-  await cnc.getByLabel("Mode de palpage intégré").selectOption("direct-copper");
-  await cnc.getByRole("button", { name: "Palper Z", exact: true }).click();
+  await cnc.getByRole("button", { name: /Auto-Level · Non effectué/ }).click();
+  await page.getByRole("region", { name: "Auto-Level" }).getByRole("button", { name: "Lancer l’Auto-Level", exact: true }).click();
+  await expect(page.getByText(/Auto-Level terminé : \d+ points mesurés et G-Code compensé prêt/)).toBeVisible({ timeout: 30_000 });
   await expect(cnc.getByRole("button", { name: "LANCER LA GRAVURE", exact: true })).toBeEnabled();
   page.once("dialog", dialog=>dialog.accept());
   await cnc.getByRole("button", { name: "LANCER LA GRAVURE", exact: true }).click();
@@ -102,17 +102,14 @@ test("un projet préparé se cartographie puis lance la gravure compensée depui
   const panel = page.getByRole("region", { name: "Auto-Level" });
   await panel.getByLabel("Zone de cartographie").selectOption("automatic");
   await panel.getByLabel("Espacement de cartographie").selectOption("10");
-  await panel.getByLabel("Broche arrêtée et zone libre", { exact: true }).check();
-  await expect(panel.getByRole("button", { name: "Lancer la cartographie", exact: true })).toBeDisabled();
-  await panel.getByRole("button", { name: "Palper et définir Z0", exact: true }).click();
-  await expect(panel.getByText("Z0 contrôlé · cartographie autorisée", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Test 20 × 20 mm · 25 points", { exact: true })).toHaveCount(0);
+  await expect(panel.getByLabel("Broche arrêtée et zone libre", { exact: true })).toHaveCount(0);
   await expect(panel.getByRole("button", { name: /Sonde ouverte|Contact outil-cuivre|Retour inactif/ })).toHaveCount(0);
-  await panel.getByRole("button", { name: "Lancer la cartographie", exact: true }).click();
-  await expect(page.getByText(/Carte réelle enregistrée : \d+ points/)).toBeVisible({ timeout: 30_000 });
+  await panel.getByRole("button", { name: "Lancer l’Auto-Level", exact: true }).click();
+  await expect(page.getByText(/Auto-Level terminé : \d+ points mesurés et G-Code compensé prêt/)).toBeVisible({ timeout: 30_000 });
   await expect(panel.getByText(/Valides \d+ · invalides 0/)).toBeVisible();
   await expect(panel.getByLabel("Surface de hauteur 3D amplifiée")).toBeVisible();
-  await panel.getByRole("button", { name: "Générer et analyser le G-Code compensé", exact: true }).click();
-  await expect(page.getByText("G-Code compensé vérifié sans erreur.", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(panel.getByText(/Correction .* mm/)).toBeVisible();
   await expect(cnc.getByRole("button", { name: /Auto-Level · Terminé/ })).toBeVisible();
   await expect(cnc.getByRole("button", { name: "LANCER LA GRAVURE", exact: true })).toBeEnabled();
   page.once("dialog", dialog=>dialog.accept());

@@ -36,6 +36,8 @@ export interface CamRequest {
   drills: SourceFile[]
   tool: VBit
   sourceCoordinates?: boolean
+  /** Ignore only closed isolation loops surrounding nearly the whole copper layer. */
+  excludeOuterBoundary?: boolean
   machining?: {feedXY:number;feedZ:number;spindle:number;safeZ:number}
   transform?: { mirrorX: boolean; mirrorY: boolean; axisX: number; axisY: number; offsetX: number; offsetY: number }
 }

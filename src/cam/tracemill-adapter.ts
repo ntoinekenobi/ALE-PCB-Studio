@@ -6,12 +6,29 @@ import { generateIsolation } from '../vendor/tracemill/toolpath/isolate'
 import { effectiveCutWidth } from '../vendor/tracemill/tools/geometry'
 import { postProcess } from '../vendor/tracemill/post/postProcess'
 import type { CamStep, ImportedLayer, MachineProfile, Material, ParsedLayer, Tool, Toolpath } from '../vendor/tracemill/model/types'
+import type { ToolpathSegment } from '../vendor/tracemill/model/types'
 import { analyzeGcode } from '../verification/gcode'
 import { checkClearance } from '../verification/clearance'
 import { DISCLAIMER, type Board, type CamRequest, type CamResult, type SourceFile, type VBit } from './contracts'
 
 export const LIMITS = { fileBytes: 1_000_000, commands: 30_000, vertices: 100_000, extentMm: 200, coordinateMm: 1000 }
 export const COPPER_MARGIN = 0.015 // numerical clearance only, NOT a physical qualification margin
+
+function surroundsWholeLayer(segment: ToolpathSegment, bounds: ReturnType<typeof polygonSetBBox>): boolean {
+  const points=segment.moves.filter(move=>move.kind!=="rapid"&&move.kind!=="retract"&&move.kind!=="dwell")
+  if(points.length<4)return false
+  const first=points[0],last=points[points.length-1]
+  if(Math.hypot(first.x-last.x,first.y-last.y)>.05)return false
+  const minX=Math.min(...points.map(point=>point.x)),maxX=Math.max(...points.map(point=>point.x)),
+    minY=Math.min(...points.map(point=>point.y)),maxY=Math.max(...points.map(point=>point.y)),
+    width=bounds.maxX-bounds.minX,height=bounds.maxY-bounds.minY,
+    segmentWidth=maxX-minX,segmentHeight=maxY-minY,
+    centerX=(minX+maxX)/2,centerY=(minY+maxY)/2,
+    layerCenterX=5+width/2,layerCenterY=5+height/2
+  return segmentWidth>=width*.9&&segmentHeight>=height*.9&&
+    Math.abs(centerX-layerCenterX)<=Math.max(.5,width*.05)&&
+    Math.abs(centerY-layerCenterY)<=Math.max(.5,height*.05)
+}
 
 function sourceGuard(file: SourceFile): void {
   if (!file.text.trim()) throw new Error(`${file.name} : fichier vide`)
@@ -111,7 +128,11 @@ export function calculate(request: Omit<CamRequest,'id'>): CamResult {
       clear:{overlap:0.5,direction:'climb',minIslandArea:0,clearMargin:0},cutout:{tabs:0,tabWidth:2,tabHeight:0.5,outside:true},
       drill:{peck:0,retract:1,minDiameter:0,maxDiameter:10,includeSlots:false},holeMill:{minDiameter:0,maxDiameter:10,helical:false}}}
   const ctx=makeContext({step,tool,layers:[layer],material,machine,boardBBox:bb})
-  const segments=generateIsolation(ctx)
+  let segments=generateIsolation(ctx)
+  if(request.excludeOuterBoundary){
+    const withoutOuter=segments.filter(segment=>!surroundsWholeLayer(segment,bb))
+    if(withoutOuter.length)segments=withoutOuter
+  }
   // Keep the qualified internal stock placement; invert that shared placement before posting.
   // Source layers are never transformed in P1. Legacy ALP-0B output remains byte-identical.
   if(request.sourceCoordinates) for(const segment of segments) for(const move of segment.moves) {

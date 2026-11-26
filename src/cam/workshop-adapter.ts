@@ -853,6 +853,7 @@ export function calculateWorkshop(
       passes,
     },
     sourceCoordinates: true,
+    excludeOuterBoundary: true,
     machining: p,
     transform: operationTransform(project, op, source),
   });

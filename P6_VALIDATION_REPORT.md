@@ -31,14 +31,15 @@ Date logicielle : 25 novembre 2026. Branche : `codex/p6-real-pcb-manufacturing`.
 - confirmation des dimensions de la plaque directement dans le panneau CNC, suivie d’un recalcul automatique ;
 - suppression de l’ancien brut générique 100 × 80 × 1,6 mm : toute plaque réelle doit être renseignée explicitement ;
 - exports `.nc` et ZIP de fabrication sans noms ni avertissements hérités des phases de simulation.
-- Auto-Level ramené à une action d’atelier : zone du circuit par défaut, trois niveaux de précision, durée lisible, Z0, carte et compensation enchaînés automatiquement ;
+- Auto-Level ramené à une action d’atelier : marge intérieure et écart entre points, durée lisible, Z0, carte et compensation enchaînés automatiquement ;
 - suppression des cases de qualification et du préréglage de test 20 × 20 mm ; les contrôles M5, PROBE, alarmes et déconnexion restent exécutés par le moteur GRBL.
 - grille Auto-Level calculée dans la plaque réelle avec marge intérieure réglable, écart numérique entre points, total X × Y et durée lisible ; suppression des coordonnées min/max manuelles.
+- pourtour extérieur d’un plan de masse exclu de l’isolation lorsqu’il existe des parcours internes ; Gerber original et opération Edge.Cuts inchangés.
 
 ## Validation logicielle
 
 - `npm run check` : réussi ; frontières du moteur et Web Serial intactes ;
-- `npm test` : 133/133 ;
+- `npm test` : 134/134 ;
 - `npm run build` : réussi ;
 - Playwright production : 35/35 ;
 - Playwright développement : 35/35.

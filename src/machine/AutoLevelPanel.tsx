@@ -97,7 +97,11 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
   const programBounds=useMemo(()=>{
     if(!program)return null;
     const report=analyzeGcodeProgram(program.text,{policy:"external"});
-    return report.segments.length?report.bounds:null;
+    const cuts=report.segments.filter(segment=>!segment.rapid&&Math.min(segment.from.z,segment.to.z)<0),points=cuts.flatMap(segment=>[segment.from,segment.to]);
+    return points.length?{
+      min:{x:Math.min(...points.map(point=>point.x)),y:Math.min(...points.map(point=>point.y)),z:Math.min(...points.map(point=>point.z))},
+      max:{x:Math.max(...points.map(point=>point.x)),y:Math.max(...points.map(point=>point.y)),z:Math.max(...points.map(point=>point.z))},
+    }:null;
   },[program]);
   const programFitsArea=!!area&&!!programBounds&&programBounds.min.x>=area.minX-1e-6&&programBounds.max.x<=area.maxX+1e-6&&programBounds.min.y>=area.minY-1e-6&&programBounds.max.y<=area.maxY+1e-6;
   const map=autoLevel.map, stats=map?heightMapStats(map):null;

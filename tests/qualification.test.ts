@@ -57,6 +57,20 @@ describe('Imports et chaîne CAM hors Electron',()=>{
     for(const [point,expected] of [[{x:3,y:3},true],[{x:9,y:8},false],[{x:12,y:11},true]] as const)
       expect(p.some(poly=>insideCopper(point,poly))).toBe(expected)
   })
+  it('retire le pourtour extérieur du plan de masse sans retirer ses isolations internes',()=>{
+    const request={gerber:file('ground-plane.gbr'),drills:[],tool:DEFAULT_TOOL,sourceCoordinates:true},
+      complete=calculate(request),filtered=calculate({...request,excludeOuterBoundary:true}),
+      cutBounds=(result:typeof complete)=>{
+        const points=result.analysis.segments.filter(segment=>!segment.rapid&&Math.min(segment.from.z,segment.to.z)<0).flatMap(segment=>[segment.from,segment.to])
+        return {minX:Math.min(...points.map(point=>point.x)),maxX:Math.max(...points.map(point=>point.x)),minY:Math.min(...points.map(point=>point.y)),maxY:Math.max(...points.map(point=>point.y)),count:points.length}
+      },before=cutBounds(complete),after=cutBounds(filtered)
+    expect(after.count).toBeGreaterThan(0)
+    expect(after.count).toBeLessThan(before.count)
+    expect(after.minX).toBeGreaterThan(before.minX)
+    expect(after.maxX).toBeLessThan(before.maxX)
+    expect(after.minY).toBeGreaterThan(before.minY)
+    expect(after.maxY).toBeLessThan(before.maxY)
+  })
   it('intervalle trop étroit : diagnostic et export verrouillé',()=>{
     const r=calculate({gerber:file('narrow-gap.gbr'),drills:[],tool:DEFAULT_TOOL})
     expect(r.problems.length).toBeGreaterThan(0)

@@ -125,10 +125,18 @@ export function BoardStage({
       setCamera({ x: 10, y: 10, scale: 15 });
       return;
     }
-    const x0 = Math.min(...visual.map((g) => g.bounds.minX)),
-      x1 = Math.max(...visual.map((g) => g.bounds.maxX)),
-      y0 = Math.min(...visual.map((g) => g.bounds.minY)),
-      y1 = Math.max(...visual.map((g) => g.bounds.maxY));
+    const points=visual.flatMap(g=>[
+      displayPoint({x:g.bounds.minX,y:g.bounds.minY}),
+      displayPoint({x:g.bounds.maxX,y:g.bounds.maxY}),
+    ]);
+    if(transformedView&&manufacturing.stockConfigured)points.push(
+      {x:manufacturing.stockOriginX,y:manufacturing.stockOriginY},
+      {x:manufacturing.stockOriginX+manufacturing.stockWidth,y:manufacturing.stockOriginY+manufacturing.stockHeight},
+    );
+    const x0 = Math.min(...points.map(point=>point.x)),
+      x1 = Math.max(...points.map(point=>point.x)),
+      y0 = Math.min(...points.map(point=>point.y)),
+      y1 = Math.max(...points.map(point=>point.y));
     setCamera({
       x: (x0 + x1) / 2,
       y: (y0 + y1) / 2,
@@ -151,7 +159,7 @@ export function BoardStage({
   useEffect(() => {
     fit();
     setPoints([]);
-  }, [geometry]); // visibility and calculations never move the camera
+  }, [geometry,display.viewMode,manufacturing.stockConfigured,manufacturing.stockWidth,manufacturing.stockHeight,manufacturing.stockOriginX,manufacturing.stockOriginY,manufacturing.placementX,manufacturing.placementY,manufacturing.bottomTransform]);
   useEffect(() => {
     const el = host.current!;
     const wheel = (e: WheelEvent) => {
@@ -240,6 +248,19 @@ export function BoardStage({
         manufacturing.stockWidth,
         manufacturing.stockHeight,
       );
+      const margin=manufacturing.probeMargin;
+      if(margin>=0&&manufacturing.stockWidth>2*margin&&manufacturing.stockHeight>2*margin){
+        ctx.strokeStyle="#f3c66f";
+        ctx.lineWidth=1.5/camera.scale;
+        ctx.setLineDash([5/camera.scale,3/camera.scale]);
+        ctx.strokeRect(
+          manufacturing.stockOriginX+margin,
+          manufacturing.stockOriginY+margin,
+          manufacturing.stockWidth-2*margin,
+          manufacturing.stockHeight-2*margin,
+        );
+        ctx.setLineDash([]);
+      }
     }
     for (const zone of transformedView ? manufacturing.forbiddenZones : []) {
       ctx.fillStyle = "#ff596955";
@@ -555,6 +576,8 @@ export function BoardStage({
             ? "Vue originale · coordonnées du fichier Gerber · aucune transformation"
             : `${display.viewMode === "physical" ? "Vue physique côté cuivre" : "Vue d’usinage et G-Code"} · ${operation?.side === "bottom" ? copperTransformLabel(manufacturing.bottomTransform) : "Aucune transformation — face F.Cu"}`}
         </span>
+        {transformedView&&manufacturing.stockConfigured&&<span data-testid="usable-area">Cadre utile : X{(manufacturing.stockOriginX+manufacturing.probeMargin).toFixed(1)}–{(manufacturing.stockOriginX+manufacturing.stockWidth-manufacturing.probeMargin).toFixed(1)} · Y{(manufacturing.stockOriginY+manufacturing.probeMargin).toFixed(1)}–{(manufacturing.stockOriginY+manufacturing.stockHeight-manufacturing.probeMargin).toFixed(1)} mm · marge {manufacturing.probeMargin.toFixed(1)} mm</span>}
+        {transformedView&&Math.abs(manufacturing.placementX)<1e-9&&Math.abs(manufacturing.placementY)<1e-9&&<span data-testid="gerber-origin">Gerber non déplacé · origine XY conservée en bas à gauche</span>}
       </div>
     </section>
   );

@@ -1846,9 +1846,13 @@ export default function App() {
           referenceFingerprint={projectPhysicalFingerprint(project)}
           initialExecutionStates={executionStates}
           onAutoLevelChange={(autoLevel) => edit((value) => ({ ...value, autoLevel }), false)}
-          onPlacementChange={(x, y) => edit((value) => ({
+          onProbeMarginChange={(probeMargin) => edit((value) => ({
             ...value,
-            manufacturing: { ...value.manufacturing, placementX: x, placementY: y },
+            manufacturing: { ...value.manufacturing, probeMargin },
+          }), false)}
+          onResetPlacement={() => edit((value) => ({
+            ...value,
+            manufacturing: { ...value.manufacturing, placementX: 0, placementY: 0 },
           }))}
           onConfirmStock={() => {
             const next = {

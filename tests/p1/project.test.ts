@@ -436,6 +436,7 @@ describe("Projets et outils portables", () => {
       stockWidth: 0,
       stockHeight: 0,
       stockThickness: 0,
+      probeMargin: 3,
     });
     const legacy = validateProject({
       ...fresh,

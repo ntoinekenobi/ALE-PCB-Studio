@@ -101,6 +101,7 @@ export interface ManufacturingSetup {
   copperThickness: number;
   stockOriginX: number;
   stockOriginY: number;
+  probeMargin: number;
   placementX: number;
   placementY: number;
   zOrigin: "copper-top";
@@ -226,6 +227,7 @@ export const DEFAULT_MANUFACTURING: ManufacturingSetup = {
   copperThickness: 0.035,
   stockOriginX: 0,
   stockOriginY: 0,
+  probeMargin: 3,
   placementX: 0,
   placementY: 0,
   zOrigin: "copper-top",

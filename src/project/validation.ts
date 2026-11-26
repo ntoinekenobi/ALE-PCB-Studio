@@ -248,6 +248,11 @@ export function validateProject(value: unknown): Project {
       -1000,
       1000,
     ),
+    probeMargin: num(
+      m.probeMargin ?? DEFAULT_MANUFACTURING.probeMargin,
+      0,
+      500,
+    ),
     placementX: num(
       m.placementX ?? DEFAULT_MANUFACTURING.placementX,
       -1000,

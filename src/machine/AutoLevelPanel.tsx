@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GrblSession, GrblSnapshot, HeightMapMeasurement } from "../grbl/session";
 import { analyzeGcodeProgram } from "../gcode/analyzer";
+import type { Segment } from "../cam/contracts";
 import { compensateGcodeWithHeightMap, type CompensationResult } from "../probe/compensation";
 import { heightMapStats, invalidateHeightMap, type HeightMap } from "../probe/height-map";
 import { planProbeGrid, type ProbeArea, type ProbeSettings } from "../probe/planning";
@@ -15,7 +16,8 @@ interface Props {
   autoLevel: AutoLevelProjectState;
   referenceFingerprint: string;
   onChange: (value: AutoLevelProjectState) => void;
-  onPlacementChange?: (x: number, y: number) => void;
+  onProbeMarginChange?: (value: number) => void;
+  onResetPlacement?: () => void;
   onMessage: (text: string) => void;
 }
 
@@ -30,11 +32,12 @@ const readableDuration = (seconds: number) => {
   return minutes < 60 ? `environ ${minutes} min` : `environ ${Math.floor(minutes/60)} h ${minutes%60} min`;
 };
 
-function Map2D({ map, selected, onSelect }: { map: HeightMap; selected: string | null; onSelect: (point: {x:number;y:number}) => void }) {
+function Map2D({ map, segments, selected, onSelect }: { map: HeightMap; segments: Segment[]; selected: string | null; onSelect: (point: {x:number;y:number}) => void }) {
   const minX = map.x[0], maxX = map.x.at(-1)!, minY = map.y[0], maxY = map.y.at(-1)!, width = Math.max(1, maxX-minX), height = Math.max(1,maxY-minY);
   const stats = heightMapStats(map), span = Math.max(0.0001, stats.spread ?? 0.0001), reference = map.referenceZ ?? 0;
   return <svg className="height-map-2d" viewBox={`${minX-1} ${-maxY-1} ${width+2} ${height+2}`} aria-label="Carte de hauteur 2D">
     <rect x={minX} y={-maxY} width={width} height={height} />
+    <g className="auto-level-toolpaths">{segments.map((segment,index)=><line key={index} x1={segment.from.x} y1={-segment.from.y} x2={segment.to.x} y2={-segment.to.y}/>)}</g>
     {map.points.map((point,index) => {
       const normalized = point.valid && point.z !== null ? (point.z-reference-(stats.min??0))/span : 0;
       return <circle key={index} cx={point.x} cy={-point.y} r={Math.max(width,height)/70+0.12}
@@ -65,8 +68,9 @@ function Map3D({ map, amplification }: { map: HeightMap; amplification: number }
   </svg>;
 }
 
-export function AutoLevelPanel({ session, snapshot, program, manufacturing, autoLevel, referenceFingerprint, onChange, onPlacementChange, onMessage }: Props) {
-  const [margin,setMargin]=useState(3), [spacing,setSpacing]=useState(10), [segmentLength,setSegmentLength]=useState(.25),
+export function AutoLevelPanel({ session, snapshot, program, manufacturing, autoLevel, referenceFingerprint, onChange, onProbeMarginChange, onResetPlacement, onMessage }: Props) {
+  const margin=manufacturing.probeMargin;
+  const [spacing,setSpacing]=useState(10), [segmentLength,setSegmentLength]=useState(.25),
     [settings,setSettings]=useState<ProbeSettings>({mode:"direct-copper",plateThickness:0,searchFeed:50,maxTravel:5,retractHeight:2,doubleProbe:false,secondFeed:10}),
     [referenceKey,setReferenceKey]=useState<string|null>(null),
     [progress,setProgress]=useState({completed:0,total:0,running:false}),
@@ -95,21 +99,20 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
     return maxX>minX&&maxY>minY?{minX,maxX,minY,maxY}:null;
   },[manufacturing.stockConfigured,manufacturing.stockHeight,manufacturing.stockOriginX,manufacturing.stockOriginY,manufacturing.stockWidth,margin]);
   const plan=useMemo(()=>{try{return area?planProbeGrid(area,spacing,manufacturing.forbiddenZones,settings):null}catch{return null}},[area,spacing,manufacturing.forbiddenZones,settings]);
+  const cutSegments=useMemo(()=>program?analyzeGcodeProgram(program.text,{policy:"external"}).segments.filter(segment=>!segment.rapid&&Math.min(segment.from.z,segment.to.z)<0):[],[program]);
   const programBounds=useMemo(()=>{
-    if(!program)return null;
-    const report=analyzeGcodeProgram(program.text,{policy:"external"});
-    const cuts=report.segments.filter(segment=>!segment.rapid&&Math.min(segment.from.z,segment.to.z)<0),points=cuts.flatMap(segment=>[segment.from,segment.to]);
+    const points=cutSegments.flatMap(segment=>[segment.from,segment.to]);
     return points.length?{
       min:{x:Math.min(...points.map(point=>point.x)),y:Math.min(...points.map(point=>point.y)),z:Math.min(...points.map(point=>point.z))},
       max:{x:Math.max(...points.map(point=>point.x)),y:Math.max(...points.map(point=>point.y)),z:Math.max(...points.map(point=>point.z))},
     }:null;
-  },[program]);
+  },[cutSegments]);
   const programFitsArea=!!area&&!!programBounds&&programBounds.min.x>=area.minX-1e-6&&programBounds.max.x<=area.maxX+1e-6&&programBounds.min.y>=area.minY-1e-6&&programBounds.max.y<=area.maxY+1e-6;
-  const centerOffset=area&&programBounds?{
-    x:manufacturing.placementX+(area.minX+area.maxX-programBounds.min.x-programBounds.max.x)/2,
-    y:manufacturing.placementY+(area.minY+area.maxY-programBounds.min.y-programBounds.max.y)/2,
-  }:null;
   const map=autoLevel.map, stats=map?heightMapStats(map):null;
+  const updateMargin=(value:number)=>{
+    if(autoLevel.map&&!autoLevel.map.invalidatedReason)onChange({map:invalidateHeightMap(autoLevel.map,"Marge de cartographie modifiée"),compensatedPrograms:[]});
+    onProbeMarginChange?.(value);
+  };
   const currentReferenceKey=JSON.stringify(settings);
   const referenceReady=referenceKey===currentReferenceKey&&snapshot.connected&&snapshot.realMotionArmed&&snapshot.positionConfirmed;
   const referenceBlocker=!session?"CNC non connectée":!snapshot.connected?"CNC non connectée":!snapshot.realMotionArmed?"Mouvements CNC non disponibles":null;
@@ -150,12 +153,20 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
     const measured:HeightMapMeasurement[]=[];setProgress({completed:0,total:plan.measurableCount,running:true});
     try{
       const result=await session.mapSurface(plan.points.map(point=>({x:point.x,y:point.y})),{...settings,spindleStoppedConfirmed:true,directCopperExperimentalConfirmed:true},referenceVerified,(completed,total,measurement)=>{measured.push(measurement);setLive([...measured]);setProgress({completed,total,running:true})});
-      const next=buildMap(result,null), generated=createCompensation(next);
-      setCompensation(generated?.result??null);
+      const next=buildMap(result,null);
       const others=autoLevel.compensatedPrograms.filter(item=>item.name!==program?.name);
-      onChange({map:next,compensatedPrograms:generated?[...others,generated.record]:others});
       setProgress({completed:result.length,total:result.length,running:false});
-      onMessage(`Auto-Level terminé : ${result.length} points mesurés et G-Code compensé prêt. Retirer les pinces crocodiles.`)
+      try{
+        const generated=createCompensation(next);
+        setCompensation(generated?.result??null);
+        onChange({map:next,compensatedPrograms:generated?[...others,generated.record]:others});
+        onMessage(`Auto-Level terminé : ${result.length} points mesurés et G-Code compensé prêt. Retirer les pinces crocodiles.`)
+      }catch(caught){
+        const message=caught instanceof Error?caught.message:String(caught);
+        onChange({map:next,compensatedPrograms:others});
+        setError(`Carte de hauteur valide (${result.length} points), mais compensation impossible : ${message}`);
+        onMessage("Cartographie terminée et conservée ; corriger la trajectoire avant de recalculer la compensation.");
+      }
     }catch(caught){const message=caught instanceof Error?caught.message:String(caught);setReferenceKey(null);setError(message);setProgress(value=>({...value,running:false}));if(measured.length){const partial=buildMap(measured,`Cartographie incomplète : ${message}`);onChange({map:partial,compensatedPrograms:[]})}}
   };
   const runAutoLevel=async()=>{
@@ -185,14 +196,8 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
     <div className="auto-level-grid">
       <div className="auto-level-controls">
         <h3>Mesure</h3>
-        <label>Marge intérieure<input aria-label="Marge intérieure de cartographie" type="number" min="0" max="50" step="0.5" value={margin} onChange={event=>setMargin(event.target.valueAsNumber)}/><small>Cette réserve est retirée sur chacun des quatre côtés de la plaque.</small></label>
-        <div className="placement-controls">
-          <strong>Placement du dessin par rapport au zéro XY</strong>
-          <p className="muted small">La marge réduit la plaque ; elle ne déplace jamais le zéro du dessin.</p>
-          <label>Décalage X<input aria-label="Décalage X du dessin" type="number" step="0.1" value={manufacturing.placementX} onChange={event=>Number.isFinite(event.target.valueAsNumber)&&onPlacementChange?.(event.target.valueAsNumber,manufacturing.placementY)}/></label>
-          <label>Décalage Y<input aria-label="Décalage Y du dessin" type="number" step="0.1" value={manufacturing.placementY} onChange={event=>Number.isFinite(event.target.valueAsNumber)&&onPlacementChange?.(manufacturing.placementX,event.target.valueAsNumber)}/></label>
-          <button disabled={!centerOffset||!onPlacementChange} onClick={()=>centerOffset&&onPlacementChange?.(centerOffset.x,centerOffset.y)}>Centrer le circuit dans le cadre utile</button>
-        </div>
+        <label>Marge intérieure<input aria-label="Marge intérieure de cartographie" type="number" min="0" max="50" step="0.5" value={margin} onChange={event=>Number.isFinite(event.target.valueAsNumber)&&updateMargin(event.target.valueAsNumber)}/><small>Cette réserve est retirée sur chacun des quatre côtés sans déplacer le Gerber.</small></label>
+        {(Math.abs(manufacturing.placementX)>1e-9||Math.abs(manufacturing.placementY)>1e-9)&&<div className="placement-warning"><strong>Le Gerber est actuellement décalé de X{manufacturing.placementX.toFixed(3)} / Y{manufacturing.placementY.toFixed(3)} mm.</strong><button onClick={onResetPlacement}>Remettre le Gerber à ses coordonnées d’origine</button></div>}
         <label>Écart entre les points<input aria-label="Espacement de cartographie" type="number" min="2" max="50" step="0.5" value={spacing} onChange={event=>setSpacing(event.target.valueAsNumber)}/><small>Plus l’écart est grand, plus la mesure est rapide.</small></label>
         <div className="spacing-presets" aria-label="Raccourcis d’espacement">{[5,10,15].map(value=><button key={value} className={spacing===value?"selected":""} onClick={()=>setSpacing(value)}>{value} mm</button>)}</div>
         <p className="grid-summary">{plan?`${plan.x.length} × ${plan.y.length} = ${plan.measurableCount} points · ${readableDuration(plan.estimatedSeconds)}`:manufacturing.stockConfigured?"Marge trop grande pour cette plaque":"Renseigner les dimensions de la plaque"}</p>
@@ -212,7 +217,7 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
       </div>
       <div className="auto-level-visuals">
         <h3>Prévisualisation et mesures</h3>
-        {map?<Map2D map={map} selected={selectedPoint} onSelect={point=>setSelectedPoint(key(point.x,point.y))}/>:plan?<Map2D map={buildMap(live,null)} selected={selectedPoint} onSelect={point=>setSelectedPoint(key(point.x,point.y))}/>:<div className="height-map-empty">Aucune grille</div>}
+        {map?<Map2D map={map} segments={cutSegments} selected={selectedPoint} onSelect={point=>setSelectedPoint(key(point.x,point.y))}/>:plan?<Map2D map={buildMap(live,null)} segments={cutSegments} selected={selectedPoint} onSelect={point=>setSelectedPoint(key(point.x,point.y))}/>:<div className="height-map-empty">Aucune grille</div>}
         {map&&<><label>Amplification Z 3D<input aria-label="Amplification Z" type="range" min="1" max="100" value={amplification} onChange={event=>setAmplification(event.target.valueAsNumber)}/><span>×{amplification}</span></label><Map3D map={map} amplification={amplification}/></>}
         {stats&&<div className="height-stats"><span>Valides {stats.count} · invalides {stats.invalid}</span><span>Min relatif {stats.min?.toFixed(5)??"—"} mm</span><span>Max relatif {stats.max?.toFixed(5)??"—"} mm</span><span>Planéité {stats.spread?.toFixed(5)??"—"} mm</span>{map?.invalidatedReason&&<strong>INVALIDÉE · {map.invalidatedReason}</strong>}<button disabled={!!map?.invalidatedReason} onClick={()=>map&&onChange({map:invalidateHeightMap(map,"Plaque ou références déclarées modifiées"),compensatedPrograms:[]})}>Invalider la carte</button></div>}
       </div>

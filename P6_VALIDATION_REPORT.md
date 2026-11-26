@@ -35,8 +35,9 @@ Date logicielle : 25 novembre 2026. Branche : `codex/p6-real-pcb-manufacturing`.
 - suppression des cases de qualification et du préréglage de test 20 × 20 mm ; les contrôles M5, PROBE, alarmes et déconnexion restent exécutés par le moteur GRBL.
 - grille Auto-Level calculée dans la plaque réelle avec marge intérieure réglable, écart numérique entre points, total X × Y et durée lisible ; suppression des coordonnées min/max manuelles.
 - lancement Auto-Level toujours accessible hors cartographie active : un clic expose le blocage exact sans mouvement au lieu de laisser un bouton grisé sans explication.
-- marge appliquée symétriquement aux quatre côtés, placement XY du dessin indépendant et centrage explicite dans le cadre utile ; les changements déclenchent la préparation automatique des trajectoires.
+- marge appliquée symétriquement aux quatre côtés sans déplacement du Gerber ; origine bas-gauche conservée, cadre utile visible sur le PCB et trajectoires superposées à la carte Auto-Level.
 - compensation limitée aux trajectoires qui atteignent le cuivre : les rapides de sécurité hors grille restent inchangés, sans extrapolation Z.
+- une compensation refusée conserve désormais la carte multipoint valide au lieu de la déclarer à tort incomplète.
 - pourtour extérieur d’un plan de masse exclu de l’isolation lorsqu’il existe des parcours internes ; Gerber original et opération Edge.Cuts inchangés.
 
 ## Validation logicielle

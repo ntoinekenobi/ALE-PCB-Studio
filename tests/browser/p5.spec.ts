@@ -106,9 +106,9 @@ test("un projet préparé se cartographie puis lance la gravure compensée depui
   await panel.getByLabel("Espacement de cartographie").fill("10");
   await expect(panel.getByText(/\d+ × \d+ = \d+ points · environ/)).toBeVisible();
   await expect(panel.getByText(/Zone utile : 3\.0 à 87\.0 mm en X · 3\.0 à 67\.0 mm en Y/)).toBeVisible();
-  await expect(panel.getByLabel("Décalage X du dessin")).toHaveValue("0");
-  await panel.getByRole("button", { name: "Centrer le circuit dans le cadre utile", exact: true }).click();
-  await expect(panel.getByLabel("Décalage X du dessin")).not.toHaveValue("0");
+  await expect(page.getByTestId("usable-area")).toContainText("X3.0–87.0 · Y3.0–67.0");
+  await expect(page.getByTestId("gerber-origin")).toHaveText("Gerber non déplacé · origine XY conservée en bas à gauche");
+  await expect(panel.getByLabel("Décalage X du dessin")).toHaveCount(0);
   await panel.getByLabel("Marge intérieure de cartographie").fill("50");
   await expect(panel.getByRole("button", { name: "Lancer l’Auto-Level", exact: true })).toBeEnabled();
   await panel.getByRole("button", { name: "Lancer l’Auto-Level", exact: true }).click();

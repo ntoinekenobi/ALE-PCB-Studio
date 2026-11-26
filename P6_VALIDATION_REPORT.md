@@ -34,6 +34,7 @@ Date logicielle : 25 novembre 2026. Branche : `codex/p6-real-pcb-manufacturing`.
 - Auto-Level ramené à une action d’atelier : marge intérieure et écart entre points, durée lisible, Z0, carte et compensation enchaînés automatiquement ;
 - suppression des cases de qualification et du préréglage de test 20 × 20 mm ; les contrôles M5, PROBE, alarmes et déconnexion restent exécutés par le moteur GRBL.
 - grille Auto-Level calculée dans la plaque réelle avec marge intérieure réglable, écart numérique entre points, total X × Y et durée lisible ; suppression des coordonnées min/max manuelles.
+- lancement Auto-Level toujours accessible hors cartographie active : un clic expose le blocage exact sans mouvement au lieu de laisser un bouton grisé sans explication.
 - pourtour extérieur d’un plan de masse exclu de l’isolation lorsqu’il existe des parcours internes ; Gerber original et opération Edge.Cuts inchangés.
 
 ## Validation logicielle

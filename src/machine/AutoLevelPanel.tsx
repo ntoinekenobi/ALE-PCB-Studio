@@ -154,6 +154,11 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
     }catch(caught){const message=caught instanceof Error?caught.message:String(caught);setReferenceKey(null);setError(message);setProgress(value=>({...value,running:false}));if(measured.length){const partial=buildMap(measured,`Cartographie incomplète : ${message}`);onChange({map:partial,compensatedPrograms:[]})}}
   };
   const runAutoLevel=async()=>{
+    setError("");
+    if(referenceBlocker){setError(referenceBlocker);return}
+    if(!plan){setError(manufacturing.stockConfigured?"La marge et les dimensions ne produisent aucune zone de mesure":"Renseigner les dimensions réelles de la plaque");return}
+    if(!program){setError("Calculer les trajectoires avant l’Auto-Level");return}
+    if(!programFitsArea){setError("Ce programme contient encore des trajectoires hors du cadre utile. Cliquez sur « Calculer les trajectoires » pour régénérer la gravure sans le pourtour extérieur.");return}
     if(referenceReady){await startMap(true);return}
     if(await prepareReference())await startMap(true);
   };
@@ -183,7 +188,7 @@ export function AutoLevelPanel({ session, snapshot, program, manufacturing, auto
           <label>Recherche max<input aria-label="Recherche maximale Auto-Level" type="number" value={settings.maxTravel} onChange={event=>setSettings(value=>({...value,maxTravel:event.target.valueAsNumber}))}/></label>
         </details>
         {referenceBlocker&&<p className="warning">{referenceBlocker}</p>}
-        <button className="auto-level-primary" disabled={!!referenceBlocker||!plan||!program||!programFitsArea||progress.running} onClick={()=>void runAutoLevel()}>Lancer l’Auto-Level</button>
+        <button className="auto-level-primary" disabled={progress.running} onClick={()=>void runAutoLevel()}>Lancer l’Auto-Level</button>
         <div className="map-actions"><button disabled={!progress.running} onClick={()=>void session?.cancelHeightMapping()}>Arrêter</button><button disabled={!selectedPoint||!referenceReady||progress.running} onClick={()=>void remeasure()}>Remesurer le point</button></div>
         <progress max={Math.max(1,progress.total)} value={progress.completed}/>
       </div>

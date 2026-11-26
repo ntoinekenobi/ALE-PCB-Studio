@@ -105,6 +105,11 @@ test("un projet préparé se cartographie puis lance la gravure compensée depui
   await panel.getByLabel("Espacement de cartographie").fill("10");
   await expect(panel.getByText(/\d+ × \d+ = \d+ points · environ/)).toBeVisible();
   await expect(panel.getByText(/Zone utile : .* en X · .* en Y/)).toBeVisible();
+  await panel.getByLabel("Marge intérieure de cartographie").fill("50");
+  await expect(panel.getByRole("button", { name: "Lancer l’Auto-Level", exact: true })).toBeEnabled();
+  await panel.getByRole("button", { name: "Lancer l’Auto-Level", exact: true }).click();
+  await expect(panel.getByRole("alert")).toContainText("aucune zone de mesure");
+  await panel.getByLabel("Marge intérieure de cartographie").fill("3");
   await expect(panel.getByText("Test 20 × 20 mm · 25 points", { exact: true })).toHaveCount(0);
   await expect(panel.getByLabel("Broche arrêtée et zone libre", { exact: true })).toHaveCount(0);
   await expect(panel.getByRole("button", { name: /Sonde ouverte|Contact outil-cuivre|Retour inactif/ })).toHaveCount(0);

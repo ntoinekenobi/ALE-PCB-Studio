@@ -167,8 +167,20 @@ export function planPasses(
   return required;
 }
 
-const P2_DISCLAIMER =
-  "ALE P2 SIMULATION UNIQUEMENT - NON VALIDE POUR UNE UTILISATION MATERIELLE";
+const PROGRAM_HEADER =
+  "ALE PCB Studio - vérifier l’outil, les origines et la fixation avant usinage";
+
+function productGcode(gcode: string) {
+  return gcode
+    .split(/\r?\n/)
+    .filter(
+      (line) =>
+        !/^\(.*(?:ALP-0B|QUALIFICATION|NOT VALIDATED FOR HARDWARE|NE PAS UTILISER SUR CNC).*\)$/i.test(
+          line.trim(),
+        ),
+    )
+    .join("\n");
+}
 
 function profileTool(profile: ToolProfile, number = 1): Tool {
   return {
@@ -182,7 +194,7 @@ function profileTool(profile: ToolProfile, number = 1): Tool {
           ? "vbit"
           : "flat",
     builtIn: false,
-    notes: P2_DISCLAIMER,
+    notes: PROGRAM_HEADER,
     geometry: {
       diameter: profile.diameter,
       tipAngle: profile.kind === "vbit" ? profile.angle : undefined,
@@ -204,11 +216,11 @@ function profileTool(profile: ToolProfile, number = 1): Tool {
 function operationMachine(op: Operation): MachineProfile {
   return {
     ...TEST_MACHINE,
-    name: "ALE P2 - profil numérique uniquement",
+    name: "ALE PCB Studio - profil GRBL",
     safeZ: op.params.safeZ,
     travelZ: op.params.safeZ,
     toolChangeZ: op.params.safeZ,
-    customHeader: `(${P2_DISCLAIMER})`,
+    customHeader: `(${PROGRAM_HEADER})`,
     supportsCannedCycles: false,
     supportsToolChange: false,
     supportsArcs: false,
@@ -357,9 +369,9 @@ function finishResult(
       projectName: `${project.name}-${op.name}`,
       doubleSided: op.side === "bottom",
       flipAxis: "x",
-      date: "P2 SIMULATION - aucune validation matérielle",
+      date: "ALE PCB Studio",
     })[0],
-    gcode = `(${P2_DISCLAIMER})\n${file.text}`,
+    gcode = `(${PROGRAM_HEADER})\n${file.text}`,
     analysis = (() => {
       try {
         return analyzeGcode(gcode);
@@ -844,7 +856,7 @@ export function calculateWorkshop(
     machining: p,
     transform: operationTransform(project, op, source),
   });
-  cam.gcode = `(${P2_DISCLAIMER})\n${cam.gcode}`;
+  cam.gcode = `(${PROGRAM_HEADER})\n${productGcode(cam.gcode)}`;
   cam.analysis = analyzeGcode(cam.gcode);
   const workspaceWarnings = validateWorkspace(project, cam.analysis, diameter / 2);
   cam.warnings.push(...workspaceWarnings);
@@ -886,7 +898,7 @@ export function calculateWorkshop(
   return {
     operationId: op.id,
     operationKind: op.kind,
-    programName: `${project.name}-${op.name}-SIMULATION-NON-VALIDE.nc`,
+    programName: `${project.name}-${op.name}.nc`,
     cam,
     preserved,
     swept,
@@ -930,7 +942,7 @@ export function calculateManufacturingPackage(
         side: operation.side,
         toolId: tool.id,
         toolName: tool.name,
-        fileName: `${String(index + 1).padStart(2, "0")}-${stem}-T${index + 1}-SIMULATION-NON-VALIDE.nc`,
+        fileName: `${String(index + 1).padStart(2, "0")}-${stem}-T${index + 1}.nc`,
         gcode: result.cam.gcode,
         exportAllowed: result.cam.exportAllowed,
         pathCount:
@@ -991,9 +1003,7 @@ export function calculateManufacturingPackage(
     ),
   ].join("\n");
   const report = [
-    "# Rapport de fabrication ALE P2",
-    "",
-    P2_DISCLAIMER,
+    "# Rapport de fabrication ALE PCB Studio",
     "",
     `Projet : ${project.name}`,
     `Plaque brute : ${project.manufacturing.stockWidth} × ${project.manufacturing.stockHeight} × ${project.manufacturing.stockThickness} mm`,
@@ -1014,7 +1024,7 @@ export function calculateManufacturingPackage(
     "- Ne jamais modifier l’origine XY entre les fichiers d’une même face.",
     "- Pour B.Cu, appliquer uniquement la transformation documentée et contrôler l’orientation sur le coupon asymétrique.",
     "",
-    "Aucune simulation ne constitue une validation matérielle.",
+    "Contrôler visuellement les parcours, la fixation, les origines et les outils avant chaque opération.",
   ].join("\n");
   return { programs, report, toolList };
 }

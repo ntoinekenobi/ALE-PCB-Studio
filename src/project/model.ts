@@ -220,9 +220,9 @@ export const DEFAULT_PARAMS: Machining = {
 };
 export const DEFAULT_MANUFACTURING: ManufacturingSetup = {
   stockConfigured: false,
-  stockWidth: 100,
-  stockHeight: 80,
-  stockThickness: 1.6,
+  stockWidth: 0,
+  stockHeight: 0,
+  stockThickness: 0,
   copperThickness: 0.035,
   stockOriginX: 0,
   stockOriginY: 0,

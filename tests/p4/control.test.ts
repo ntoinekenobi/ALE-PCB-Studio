@@ -17,7 +17,9 @@ class MockSerialPort implements SerialPortLike {
   spindleRunning = false;
   fragmented = false;
   responseDelay = 0;
+  startupDelay = 0;
   private retractPollsRemaining = 0;
+  private readyAt = 0;
   private controller!: ReadableStreamDefaultController<Uint8Array>;
   private encoder = new TextEncoder();
 
@@ -27,6 +29,7 @@ class MockSerialPort implements SerialPortLike {
   }
   async open(options: { baudRate: number; bufferSize?: number }) {
     this.opened = options;
+    this.readyAt = Date.now() + this.startupDelay;
     if (this.banner) this.emit(this.banner);
   }
   async close() { this.closed = true }
@@ -43,6 +46,10 @@ class MockSerialPort implements SerialPortLike {
     if (bytes.length === 1 && bytes[0] === 0x85) { this.writes.push("<JOG_CANCEL>"); this.emit(this.status()); return }
     if (bytes.length === 1 && bytes[0] === 0x18) { this.writes.push("<RESET>"); this.emit("Grbl 1.1h ['$' for help]\r\n"); return }
     const value = new TextDecoder().decode(bytes);
+    if (Date.now() < this.readyAt) {
+      this.writes.push(value.trim() || "<REALTIME>");
+      return;
+    }
     if (value === "?") { this.writes.push("?"); this.emit(this.status()); return }
     if (value === "!") { this.writes.push("!"); this.emit("<Hold:0|MPos:0.000,0.000,0.000|WPos:0.000,0.000,0.000>\r\n"); return }
     const line = value.trim(); this.writes.push(line);
@@ -104,6 +111,18 @@ describe("P4A transport Web Serial et diagnostic", () => {
     expect(report.derived.configuredTravel).toEqual({ x: 300, y: 180, z: 45 });
     expect(port.writes).toEqual(["$I", "$$", "$G", "$#", "$N", "?"]);
     expect(port.writes.some((line) => /^\$\d+=/.test(line))).toBe(false);
+  });
+
+  it("attend réellement la fin du démarrage GRBL avant le diagnostic", async () => {
+    const port = new MockSerialPort();
+    port.startupDelay = 650;
+    const { session } = create(port);
+    await session.connect();
+    await session.waitForControllerReady(4000);
+    const report = await session.runReadOnlyDiagnostic();
+    expect(report.firmware).toContain("Grbl 1.1h");
+    expect(port.writes.filter((line) => line === "?").length).toBeGreaterThanOrEqual(2);
+    expect(port.writes).toContain("$I");
   });
 
   it("gère les réponses tardives, la fermeture et la perte de connexion", async () => {

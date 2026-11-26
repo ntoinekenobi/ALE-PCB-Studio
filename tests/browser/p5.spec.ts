@@ -43,6 +43,8 @@ async function installSerialMock(page: Page) {
 
 test("le panneau principal indique immédiatement pourquoi la fabrication est bloquée", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByText("Outils techniques et exemples", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("CNC déconnectée", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Connexion CNC", exact: true }).click();
   const cnc = page.getByRole("region", { name: "Pilotage CNC intégré" });
   await expect(page.getByText("VUE DU CIRCUIT", { exact: true })).toBeVisible();
@@ -59,13 +61,17 @@ test("parcours utilisateur vide jusqu’au lancement de sa gravure sur transport
     mimeType: "text/plain",
     buffer: await fs.readFile(path.resolve("public/fixtures/p1/demo-F_Cu.gbr")),
   });
-  await page.getByRole("button", { name: "Paramètres", exact: true }).click();
-  await page.getByText("Activer la validation des limites de la plaque", { exact: true }).click();
-  await page.getByRole("button", { name: "Fermer", exact: true }).click();
   await page.getByRole("button", { name: "Calculer les trajectoires", exact: true }).click();
   await expect(page.getByRole("status", { name: "État du calcul" })).toHaveText("Calcul vérifié");
   await page.getByRole("button", { name: "Connexion CNC", exact: true }).click();
   const cnc = page.getByRole("region", { name: "Pilotage CNC intégré" });
+  await expect(cnc.getByText("Dimensions de plaque non renseignées", { exact: true })).toBeVisible();
+  await cnc.getByRole("button", { name: "Renseigner les dimensions", exact: true }).click();
+  await page.getByLabel("Largeur de plaque", { exact: true }).fill("20");
+  await page.getByLabel("Hauteur de plaque", { exact: true }).fill("20");
+  await page.getByLabel("Épaisseur de plaque", { exact: true }).fill("1.6");
+  await page.getByRole("button", { name: "Fermer", exact: true }).click();
+  await page.getByRole("button", { name: "Calculer les trajectoires", exact: true }).click();
   page.once("dialog", dialog=>dialog.accept());
   await cnc.getByRole("button", { name: "Connecter la CNC", exact: true }).click();
   await cnc.getByRole("button", { name: "Zéro XY", exact: true }).click();
@@ -84,7 +90,7 @@ test("un projet préparé se cartographie puis lance la gravure compensée depui
   test.setTimeout(120_000);
   await installSerialMock(page);
   await page.setViewportSize({ width: 1900, height: 1400 });
-  await page.goto("/");
+  await page.goto("/?developer=1");
   await page.getByText("Outils techniques et exemples", { exact: true }).click();
   await page.getByRole("button", { name: "Charger le coupon de fabrication" }).click();
   await page.getByRole("button", { name: "Connexion CNC", exact: true }).click();
@@ -120,7 +126,7 @@ test("un projet préparé se cartographie puis lance la gravure compensée depui
 test("la vérification rapide parcourt seulement le périmètre avec broche arrêtée", async ({ page }) => {
   test.setTimeout(60_000);
   await installSerialMock(page);
-  await page.goto("/");
+  await page.goto("/?developer=1");
   await page.getByText("Outils techniques et exemples", { exact: true }).click();
   await page.getByRole("button", { name: "Charger le coupon de fabrication" }).click();
   await page.getByRole("button", { name: "Connexion CNC", exact: true }).click();

@@ -5,7 +5,7 @@ const status = (page: import("@playwright/test").Page) =>
   page.getByRole("status", { name: "État du calcul" });
 
 async function coupon(page: import("@playwright/test").Page) {
-  await page.goto("/");
+  await page.goto("/?developer=1");
   await page.getByText("Outils techniques et exemples", { exact: true }).click();
   await page
     .getByRole("button", { name: "Charger le coupon de fabrication" })
@@ -47,22 +47,18 @@ test("P2 coupon complet, perçage sans cycle fixe, découpe et ZIP multi-outil",
   await expect(status(page)).toHaveText("Calcul vérifié");
   await expect(page.getByText(/4 \/ 1\.000 mm/)).toBeVisible();
 
-  await page
-    .getByRole("button", { name: "Exporter le G-Code GRBL", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Paramètres", exact: true }).click();
   const download = page.waitForEvent("download");
   await page
     .getByRole("button", {
-      name: "Exporter le ZIP de fabrication simulée",
+      name: "Exporter tous les programmes",
       exact: true,
     })
     .click();
   const archive = await download,
     bytes = await fs.readFile((await archive.path())!),
     storedText = bytes.toString("utf8");
-  expect(archive.suggestedFilename()).toContain(
-    "P2-SIMULATION-NON-VALIDE.zip",
-  );
+  expect(archive.suggestedFilename()).toContain("fabrication.zip");
   expect([...bytes.subarray(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
   expect(storedText).toContain("RAPPORT_CONTROLE.md");
   expect(storedText).toContain("LISTE_OUTILS.csv");

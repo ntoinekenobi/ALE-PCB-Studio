@@ -82,6 +82,7 @@ export class GrblSession {
   private awaitingProgramIdle = false;
   private executedConfirmed = 0;
   private finalPollTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastStartupAt = 0;
 
   constructor(private transport: GrblTransport, private profile: MachineProfile) {}
 
@@ -168,6 +169,7 @@ export class GrblSession {
   private receiveLine(line: string) {
     this.record("RX", line);
     if (/^Grbl\s/i.test(line)) {
+      this.lastStartupAt = Date.now();
       this.firmware = line; this.state = "Idle"; this.queue = []; this.pending = [];
       if (this.completed || this.total) this.requiresReload = true;
       this.disarm("Reset/démarrage GRBL détecté — références invalidées");
@@ -272,6 +274,29 @@ export class GrblSession {
     this.record("SYS", "Diagnostic initial en lecture seule terminé");
     this.publish();
     return report;
+  }
+
+  async waitForControllerReady(timeoutMs = 6000) {
+    if (!this.transport.connected) throw new Error("Contrôleur déconnecté");
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const quietFor = Date.now() - this.lastStartupAt;
+      if (this.lastStartupAt && quietFor < 400) {
+        await sleep(Math.min(400 - quietFor, 100));
+        continue;
+      }
+      try {
+        await this.readDiagnosticCommand("?", Math.min(1200, deadline - Date.now()));
+        this.record("SYS", "Contrôleur GRBL prêt");
+        this.publish();
+        return;
+      } catch (error) {
+        if (!this.transport.connected) throw error;
+        if (Date.now() >= deadline) break;
+        await sleep(250);
+      }
+    }
+    throw new Error("GRBL ne répond pas après son démarrage — vérifier le port et le débit série");
   }
 
   load(text: string, authorization?: RealProgramAuthorization) {

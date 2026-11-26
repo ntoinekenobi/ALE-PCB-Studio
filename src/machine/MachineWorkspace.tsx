@@ -60,6 +60,8 @@ interface Props {
   autoLevel: AutoLevelProjectState;
   referenceFingerprint: string;
   onAutoLevelChange: (value: AutoLevelProjectState) => void;
+  onConfirmStock?: () => void;
+  onOpenSettings?: () => void;
   initialExecutionStates?: Record<
     string,
     "pending" | "completed" | "failed" | "interrupted"
@@ -153,6 +155,8 @@ export function MachineWorkspace({
   autoLevel,
   referenceFingerprint,
   onAutoLevelChange,
+  onConfirmStock,
+  onOpenSettings,
   initialExecutionStates = {},
   onExecutionChange,
   onClose,
@@ -637,7 +641,14 @@ export function MachineWorkspace({
     if (!program || !report) return "Calculer les trajectoires.";
     if (program.blockedReason) return `Corriger l’opération : ${program.blockedReason}`;
     if (report.errors.length) return "Corriger les erreurs du G-Code.";
-    if (!manufacturing.stockConfigured) return "Configurer la plaque brute.";
+    if (
+      manufacturing.stockWidth <= 0 ||
+      manufacturing.stockHeight <= 0 ||
+      manufacturing.stockThickness <= 0
+    )
+      return "Renseigner les dimensions réelles de la plaque.";
+    if (!manufacturing.stockConfigured)
+      return "Confirmer les dimensions de la plaque.";
     if (!snapshot.connected) return "Connecter la CNC.";
     if (!snapshot.realMotionArmed || !snapshot.positionConfirmed)
       return "Préparer la CNC après connexion.";
@@ -672,7 +683,8 @@ export function MachineWorkspace({
         return;
       }
       await sessionRef.current!.connect();
-      const result = await sessionRef.current!.runReadOnlyDiagnostic();
+      await sessionRef.current!.waitForControllerReady();
+      const result = await sessionRef.current!.runReadOnlyDiagnostic(4000);
       setDiagnostic(result);
       if (
         !window.confirm(
@@ -852,6 +864,19 @@ export function MachineWorkspace({
             <label className="auto-level-toggle"><input type="checkbox" checked={autoLevelEnabled} onChange={(event)=>setAutoLevelEnabled(event.target.checked)}/> Auto-Level activé</label>
             <button className={autoLevelState==="Terminé"?"ready":""} disabled={!snapshot.realMotionArmed} onClick={()=>setAutoLevelOpen(value=>!value)}>Auto-Level · {autoLevelState}</button>
             <button disabled={!snapshot.connected||snapshot.state!=="Idle"} onClick={()=>void run(()=>sessionRef.current!.stopSpindle())}>Arrêter la broche</button>
+            {(!manufacturing.stockConfigured||manufacturing.stockWidth<=0||manufacturing.stockHeight<=0||manufacturing.stockThickness<=0)&&<div className="stock-confirmation">
+              {manufacturing.stockWidth>0&&manufacturing.stockHeight>0&&manufacturing.stockThickness>0?<>
+                <strong>Plaque {manufacturing.stockWidth} × {manufacturing.stockHeight} × {manufacturing.stockThickness} mm</strong>
+                <span>Confirmez les dimensions physiques avant les mouvements.</span>
+                <button onClick={()=>{
+                  if(window.confirm(`Confirmer une plaque de ${manufacturing.stockWidth} × ${manufacturing.stockHeight} × ${manufacturing.stockThickness} mm, correctement fixée ?`)) onConfirmStock?.();
+                }}>Confirmer la plaque</button>
+              </>:<>
+                <strong>Dimensions de plaque non renseignées</strong>
+                <span>Aucune dimension n’est déduite du Gerber. Indiquez la plaque réellement montée.</span>
+              </>}
+              <button onClick={onOpenSettings}>{manufacturing.stockWidth>0?"Modifier les dimensions":"Renseigner les dimensions"}</button>
+            </div>}
           </section>
 
           <section className="cnc-run" aria-label="Lancement de la fabrication">

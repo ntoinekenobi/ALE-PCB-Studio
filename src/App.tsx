@@ -64,9 +64,9 @@ type OperationSummary = {
   error?: string;
 };
 type ExecutionState = "pending" | "completed" | "failed" | "interrupted";
-type Dialog = "open" | "tools" | "settings" | "export" | null;
+type Dialog = "open" | "tools" | "settings" | null;
 const textError = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const frP2Labels: Record<keyof Machining, string> = {
+const machiningLabels: Record<keyof Machining, string> = {
   depth: "Profondeur de gravure",
   passes: "Nombre de passes",
   width: "Largeur d’isolation souhaitée",
@@ -105,6 +105,7 @@ const fileStem = (name: string) =>
   name.replace(/[^\p{L}\p{N}_-]/gu, "-").slice(0, 80) || "projet";
 
 export default function App() {
+  const developerMode = new URLSearchParams(window.location.search).get("developer") === "1";
   const [project, setProject] = useState<Project>(() => newProject()),
     [geometry, setGeometry] = useState<LayerGeometry[]>([]);
   const current = useRef(project),
@@ -164,6 +165,7 @@ export default function App() {
   function invalidate() {
     stop();
     setCalculated(null);
+    setMachinePrograms([]);
     setProgress(0);
   }
   function replace(next: Project, changed = true) {
@@ -412,7 +414,7 @@ export default function App() {
           const response = await fetch(
             `${import.meta.env.BASE_URL}fixtures/p2/${name}`,
           );
-          if (!response.ok) throw new Error("Coupon P2 indisponible");
+          if (!response.ok) throw new Error("Coupon technique indisponible");
           return { name, text: await response.text() };
         }),
       );
@@ -741,19 +743,15 @@ export default function App() {
           { name: "RAPPORT_CONTROLE.md", data: bundle.report },
           { name: "LISTE_OUTILS.csv", data: bundle.toolList },
           { name: "projet.ale-pcb.json", data: projectText },
-          {
-            name: "AVERTISSEMENT.txt",
-            data: "SIMULATION UNIQUEMENT - G-CODE NON VALIDE POUR UNE UTILISATION MATERIELLE\n",
-          },
         ]);
       downloadBlob(
-        `${fileStem(current.current.name)}-P2-SIMULATION-NON-VALIDE.zip`,
+        `${fileStem(current.current.name)}-fabrication.zip`,
         zip,
       );
       setBusy(null);
       setDialog(null);
       notify(
-        `Lot P2 exporté : ${bundle.programs.length} programme(s), rapport et outils.`,
+        `Fabrication exportée : ${bundle.programs.length} programme(s), rapport et outils.`,
       );
     } catch (error) {
       if (ticket === job.current) {
@@ -1255,7 +1253,7 @@ export default function App() {
           <button className="full-width" onClick={() => setDialog("tools")}>
             {t("tools")}
           </button>
-          <details className="developer-tools">
+          {developerMode&&<details className="developer-tools">
             <summary>Outils techniques et exemples</summary>
           <div className="sample-card">
             <span>{t("samples")}</span>
@@ -1283,7 +1281,7 @@ export default function App() {
           >
             Ouvrir le simulateur technique
           </button>
-          </details>
+          </details>}
         </aside>
         <div
           className="panel-resizer"
@@ -1672,12 +1670,12 @@ export default function App() {
                 ) as (keyof Machining)[]).map((key) => (
                   <label className="field compact-field" key={key}>
                     <span>
-                      {frP2Labels[key]}
+                      {machiningLabels[key]}
                     </span>
                     <div className="number-field">
                       <input
                         aria-label={
-                          frP2Labels[key]
+                          machiningLabels[key]
                         }
                         type="number"
                         step={
@@ -1795,7 +1793,15 @@ export default function App() {
               <button
                 className="full-width"
                 disabled={!canExport}
-                onClick={() => setDialog("export")}
+                onClick={() => {
+                  if (!result || !canExport) return;
+                  download(
+                    `${fileStem(project.name)}-${fileStem(op.name)}.nc`,
+                    result.cam.gcode,
+                    "text/plain",
+                  );
+                  notify("G-Code exporté.");
+                }}
               >
                 {t("exportCode")}
               </button>
@@ -1820,6 +1826,18 @@ export default function App() {
           referenceFingerprint={projectPhysicalFingerprint(project)}
           initialExecutionStates={executionStates}
           onAutoLevelChange={(autoLevel) => edit((value) => ({ ...value, autoLevel }), false)}
+          onConfirmStock={() => {
+            const next = {
+              ...current.current,
+              manufacturing: {
+                ...current.current.manufacturing,
+                stockConfigured: true,
+              },
+            };
+            edit(() => next);
+            void preparePrograms(next, false);
+          }}
+          onOpenSettings={() => setDialog("settings")}
           onExecutionChange={(operationId, state) =>
             setExecutionStates((values) => ({ ...values, [operationId]: state }))
           }
@@ -1832,7 +1850,11 @@ export default function App() {
       <section className="bottom-panel">
         <div className="section-heading">
           <h2>{t("messages")}</h2>
-          <span>{t("hardwareWarning")}</span>
+          <span>
+            {result
+              ? `${result.cam.analysis.segments.length} mouvements · ${result.cam.clearance.collisions} collision(s)`
+              : "Aucun parcours calculé"}
+          </span>
         </div>
         <div className="result-metrics">
           <div>
@@ -1911,9 +1933,9 @@ export default function App() {
         <div
           className="message-log"
           role="log"
-          aria-label="Journal de qualification"
+          aria-label="Historique des messages"
         >
-          {messages.slice(-6).map((m) => (
+          {messages.slice(-1).map((m) => (
             <p className={m.level} key={m.id}>
               <span>
                 {m.level === "error"
@@ -1999,6 +2021,12 @@ export default function App() {
           >
             Exporter le projet ALE
           </button>
+          <button
+            disabled={!!busy || !project.operations.length || !!issues.length}
+            onClick={() => void exportManufacturingPackage()}
+          >
+            Exporter tous les programmes
+          </button>
           <h3>Plaque brute et origine</h3>
           <label className="check-row">
             <input
@@ -2014,7 +2042,7 @@ export default function App() {
                 }))
               }
             />
-            Activer la validation des limites de la plaque
+            Dimensions confirmées pour cette plaque
           </label>
           <div className="stock-grid">
             {(
@@ -2246,90 +2274,6 @@ export default function App() {
               </button>
             </div>
           ))}
-        </Modal>
-      )}
-      {dialog === "export" && (
-        <Modal title={t("warnings")} close={() => setDialog(null)}>
-          <p className="notice">
-            <strong>{t("hardwareWarning")}</strong>
-            <br />
-            Aucune validation CNC réelle. Les avances, profondeurs et vitesses
-            restent des valeurs d’essai.
-          </p>
-          <h3>Projet portable</h3>
-          <p>
-            Sources, outils, opérations et préférences ; aucun parcours périmé
-            n’est conservé.
-          </p>
-          <button
-            onClick={() => {
-              try {
-                download(
-                  `${fileStem(project.name)}.ale-pcb.json`,
-                  encodeProject(project),
-                );
-                notify("Projet ALE exporté.");
-              } catch (e) {
-                notify(textError(e), "error");
-              }
-            }}
-          >
-            {t("exportProject")}
-          </button>
-          <h3>Programme GRBL · opération sélectionnée</h3>
-          <p>
-            {result
-              ? `${result.cam.clearance.checked} mouvements de coupe contrôlés · ${result.cam.clearance.collisions} collision(s).`
-              : "Recalculez les trajectoires avant d’exporter."}
-          </p>
-          <p>
-            Repère source XY inchangé. Z0 théorique au cuivre. Aucun réglage
-            d’origine machine n’est effectué.
-          </p>
-          {diagnosticWarnings.map((w, i) => (
-            <p className="warning-text" key={i}>
-              {w}
-            </p>
-          ))}
-          {result?.cam.warnings.map((w, i) => (
-            <p className="error" key={i}>
-              {w}
-            </p>
-          ))}
-          {!canExport && (
-            <p className="error">
-              Export G-Code bloqué : calcul absent, périmé ou erreurs à
-              corriger.
-            </p>
-          )}
-          <button
-            className="primary full-width"
-            disabled={!canExport}
-            onClick={() => {
-              if (!canExport || !result) return;
-              download(
-                `${fileStem(project.name)}-SIMULATION-NON-VALIDE.nc`,
-                result.cam.gcode,
-                "text/plain",
-              );
-              setDialog(null);
-              notify("G-Code de test exporté avec avertissement matériel.");
-            }}
-          >
-            {t("confirmExport")}
-          </button>
-          <h3>Lot complet de fabrication</h3>
-          <p>
-            Un fichier G-Code par opération et outil, plus projet, liste
-            d’outils, ordre d’usinage et rapport géométrique.
-          </p>
-          <button
-            className="full-width"
-            disabled={!!busy || !project.operations.length || !!issues.length}
-            onClick={() => void exportManufacturingPackage()}
-          >
-            Exporter le ZIP de fabrication simulée
-          </button>
         </Modal>
       )}
       {drop && (

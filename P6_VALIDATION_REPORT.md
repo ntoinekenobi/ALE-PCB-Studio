@@ -26,11 +26,16 @@ Date logicielle : 25 novembre 2026. Branche : `codex/p6-real-pcb-manufacturing`.
 - motif précis affiché lorsqu’un lancement est indisponible ;
 - vérification rapide du périmètre sans rotation de broche, en complément du parcours à vide complet ;
 - console, diagnostics détaillés, simulateur historique et exemples conservés dans des sections techniques repliées.
+- exemples et simulateur historique entièrement absents de l’interface normale, accessibles seulement par l’URL développeur ;
+- synchronisation de démarrage GRBL avant `$I`, avec attente du bandeau, interrogation d’état et nouvelle tentative bornée ;
+- confirmation des dimensions de la plaque directement dans le panneau CNC, suivie d’un recalcul automatique ;
+- suppression de l’ancien brut générique 100 × 80 × 1,6 mm : toute plaque réelle doit être renseignée explicitement ;
+- exports `.nc` et ZIP de fabrication sans noms ni avertissements hérités des phases de simulation.
 
 ## Validation logicielle
 
 - `npm run check` : réussi ; frontières du moteur et Web Serial intactes ;
-- `npm test` : 131/131 ;
+- `npm test` : 133/133 ;
 - `npm run build` : réussi ;
 - Playwright production : 35/35 ;
 - Playwright développement : 35/35.

@@ -15,7 +15,7 @@
 | P5 | Validée par l’utilisateur : cartographie cuivre et G-Code compensé opérationnels |
 | P6 | Streaming réel, isolation, perçage et découpe séparés dans un référentiel commun ; qualification physique à faire |
 | Moteur et dépendances | 26 fichiers amont, versions et lockfile inchangés ; cinq exports ALP-0B bit à bit identiques |
-| Tests | 131 tests logiciels ; 35 scénarios navigateur en production et 35 en développement |
+| Tests | 133 tests logiciels ; 35 scénarios navigateur en production et 35 en développement |
 | Matériel | P4 et P5 validées par l’utilisateur ; aucun port réel ouvert par Codex ; gravure P6 non encore testée physiquement |
 | Déploiement | Aucun déploiement public ni push |
 | Suite | Parcours à vide puis gravure d’isolation T01 sur le Gerber réel de l’utilisateur ; validation physique requise avant P7 |
@@ -96,9 +96,9 @@ Toute absence de `[PRB:…:1]`, point manquant, extrapolation, changement de XY/
 
 ### P6 — Coupon cuivre supervisé : livrée logiciellement
 
-Le streaming USB réel gère le buffer GRBL, `ok`, fin confirmée à `Idle`, pause, reprise et interruption. La broche M3/M5, le contrôle rapide du périmètre et le parcours à vide sont disponibles sous confirmation consolidée. Un atelier unique réunit fichiers, carte, paramètres et panneau CNC compact ; l’ancien écran CNC indépendant et les outils de qualification sont retirés du parcours normal mais conservés repliés pour les non-régressions. La chaîne intégrée conserve le même XY, placement, miroir et contour pour l’isolation, les groupes PTH/NPTH et les découpes. Les changements d’outil arrêtent la broche, ne déplacent que Z pour le dégagement et exigent un nouveau palpage Z sur une zone fixe. La découpe extérieure est toujours la dernière opération.
+Le streaming USB réel gère le buffer GRBL, `ok`, fin confirmée à `Idle`, pause, reprise et interruption. La connexion attend désormais la fin du redémarrage GRBL avant le diagnostic et réessaie l’interrogation d’état si nécessaire. La broche M3/M5, le contrôle rapide du périmètre et le parcours à vide sont disponibles sous confirmation consolidée. Un atelier unique réunit fichiers, carte, paramètres et panneau CNC compact ; l’ancien écran CNC indépendant et les outils de qualification sont absents du parcours normal et réservés à l’URL développeur. La chaîne intégrée conserve le même XY, placement, miroir et contour pour l’isolation, les groupes PTH/NPTH et les découpes. Les changements d’outil arrêtent la broche, ne déplacent que Z pour le dégagement et exigent un nouveau palpage Z sur une zone fixe. La découpe extérieure est toujours la dernière opération.
 
-**Qualification logicielle :** 131 tests et 35 scénarios navigateur dans chacun des modes production/développement, dont un parcours complet depuis un projet vide et un Gerber utilisateur jusqu’au lancement mocké, un lot utilisateur renommé, les sept opérations ordonnées, T02 expérimental à diamètre exact et le changement d’outil sans modification XY. **Sortie encore requise :** parcours à vide de chaque outil, rapport matériel, photos et mesures de gravure/perçage/découpe ; aucun résultat logiciel seul ne franchit cette porte.
+**Qualification logicielle :** 133 tests et 35 scénarios navigateur dans chacun des modes production/développement, dont l’absence de brut présumé, la migration de l’ancien défaut non confirmé, un démarrage GRBL retardé, un parcours complet depuis un projet vide et un Gerber utilisateur jusqu’au lancement mocké, un lot utilisateur renommé, les sept opérations ordonnées, T02 expérimental à diamètre exact et le changement d’outil sans modification XY. **Sortie encore requise :** parcours à vide de chaque outil, rapport matériel, photos et mesures de gravure/perçage/découpe ; aucun résultat logiciel seul ne franchit cette porte.
 
 ### P7 — Distribution autonome
 

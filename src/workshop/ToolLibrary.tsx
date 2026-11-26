@@ -17,7 +17,6 @@ export function ToolLibrary({
     [saving, setSaving] = useState(false);
   const groups = [
     { label: "Mes outils", tools: tools.filter((tool) => tool.category === "my-tools" || (!tool.category && !tool.example)) },
-    { label: "Outils exemples", tools: tools.filter((tool) => tool.category === "examples" || (!tool.category && tool.example)) },
   ];
   const persist = async (next: ToolProfile[]) => {
     setSaving(true);
@@ -34,7 +33,7 @@ export function ToolLibrary({
   return (
     <div className="tool-library">
       <p className="notice">
-        Les paramètres marqués expérimentaux doivent être qualifiés sur le matériau réel. Une fraise FishTail reste une fraise cylindrique et n’est jamais assimilée automatiquement à un foret PCB.
+        Les vitesses et profondeurs restent modifiables. Une fraise FishTail n’est pas automatiquement assimilée à un foret PCB.
       </p>
       <button
         onClick={() =>

@@ -5,7 +5,7 @@ const fixture = (name: string) => path.resolve("public/fixtures/p1", name);
 const status = (page: Page) =>
   page.getByRole("status", { name: "État du calcul" });
 async function demo(page: Page) {
-  await page.goto("/");
+  await page.goto("/?developer=1");
   await page.getByText("Outils techniques et exemples", { exact: true }).click();
   await page
     .getByRole("button", { name: "Charger la carte de démonstration" })
@@ -26,7 +26,7 @@ test("P1 atelier français, quatre couches alignées et capture réelle", async 
   await page.setViewportSize({ width: 1600, height: 1120 });
   await demo(page);
   await expect(
-    page.getByText("Simulation uniquement", { exact: true }),
+    page.getByText("CNC déconnectée", { exact: true }),
   ).toBeVisible();
   await expect(page.locator(".layer-item")).toHaveCount(4);
   await expect(page.getByTestId("board-dimensions")).toHaveText(
@@ -191,20 +191,15 @@ test("P1 paramètres invalidants, simulation et rapport avant export", async ({
   const paused = await page.getByTestId("simulation-progress").textContent();
   await page.waitForTimeout(150);
   await expect(page.getByTestId("simulation-progress")).toHaveText(paused!);
+  const download = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "Exporter le G-Code GRBL", exact: true })
     .click();
-  await expect(
-    page.getByRole("dialog", { name: "Rapport avant export" }),
-  ).toBeVisible();
-  const download = page.waitForEvent("download");
-  await page
-    .getByRole("button", { name: "Télécharger le G-Code de test" })
-    .click();
   const file = await download,
     text = await fs.readFile((await file.path())!, "utf8");
-  expect(file.suggestedFilename()).toContain("SIMULATION-NON-VALIDE");
-  expect(text).toContain("NOT VALIDATED FOR HARDWARE");
+  expect(file.suggestedFilename()).toMatch(/\.nc$/);
+  expect(text).toContain("ALE PCB Studio");
+  expect(text).not.toContain("NOT VALIDATED FOR HARDWARE");
   expect(text).toContain("F150");
   expect(text).toContain("F40");
   expect(text).toContain("S9000");

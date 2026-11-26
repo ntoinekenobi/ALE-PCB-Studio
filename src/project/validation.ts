@@ -221,26 +221,18 @@ export function validateProject(value: unknown): Project {
     m.mirrorAxisY === null || m.mirrorAxisY === undefined
       ? null
       : num(m.mirrorAxisY, -1000, 1000);
+  const stockConfigured = m.stockConfigured === true;
   const manufacturing = {
-    stockConfigured:
-      typeof m.stockConfigured === "boolean"
-        ? m.stockConfigured
-        : DEFAULT_MANUFACTURING.stockConfigured,
-    stockWidth: num(
-      m.stockWidth ?? DEFAULT_MANUFACTURING.stockWidth,
-      1,
-      1000,
-    ),
-    stockHeight: num(
-      m.stockHeight ?? DEFAULT_MANUFACTURING.stockHeight,
-      1,
-      1000,
-    ),
-    stockThickness: num(
-      m.stockThickness ?? DEFAULT_MANUFACTURING.stockThickness,
-      0.1,
-      20,
-    ),
+    stockConfigured,
+    stockWidth: stockConfigured
+      ? num(m.stockWidth, 1, 1000)
+      : 0,
+    stockHeight: stockConfigured
+      ? num(m.stockHeight, 1, 1000)
+      : 0,
+    stockThickness: stockConfigured
+      ? num(m.stockThickness, 0.1, 20)
+      : 0,
     copperThickness: num(
       m.copperThickness ?? DEFAULT_MANUFACTURING.copperThickness,
       0.001,

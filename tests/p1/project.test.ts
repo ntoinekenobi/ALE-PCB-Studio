@@ -429,6 +429,31 @@ describe("Projets et outils portables", () => {
     expect(decoded).toEqual(p);
     expect(encodeProject(p)).not.toContain("gcode");
   });
+  it("ne présume aucune dimension de plaque et nettoie l’ancien brut non confirmé", () => {
+    const fresh = newProject();
+    expect(fresh.manufacturing).toMatchObject({
+      stockConfigured: false,
+      stockWidth: 0,
+      stockHeight: 0,
+      stockThickness: 0,
+    });
+    const legacy = validateProject({
+      ...fresh,
+      manufacturing: {
+        ...fresh.manufacturing,
+        stockConfigured: false,
+        stockWidth: 100,
+        stockHeight: 80,
+        stockThickness: 1.6,
+      },
+    });
+    expect(legacy.manufacturing).toMatchObject({
+      stockConfigured: false,
+      stockWidth: 0,
+      stockHeight: 0,
+      stockThickness: 0,
+    });
+  });
   it("refuse versions futures, références rompues, doublons et données non finies", () => {
     const p = project();
     expect(() => decodeProject(JSON.stringify({ ...p, version: 2 }))).toThrow(

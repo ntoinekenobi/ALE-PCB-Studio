@@ -16,6 +16,23 @@ npm run dev
 
 Ouvrir [ALE PCB Studio](http://127.0.0.1:5173/). Si un serveur du projet est déjà actif sur ce port, le réutiliser. L’installation initiale nécessite Internet ; l’application fonctionne ensuite avec ses fichiers locaux, sans requête vers un service distant. Ne pas ouvrir `index.html` en `file://`.
 
+### Application macOS autonome
+
+L’icône fournie pour ALE PCB Studio est conservée dans `scripts/macos/AppIcon.png` ; le packaging génère les tailles macOS et l’intègre dans le lanceur pour le Finder et le Dock.
+
+Le dossier `release/` contient **ALE PCB Studio.app** et son ZIP après construction. Déplacer l’application dans Applications si souhaité, puis double-cliquer dessus : son serveur local démarre et Google Chrome ouvre `http://127.0.0.1:5173/`. Chrome doit être installé ; Node.js est inclus dans le package. Les projets restent accessibles dans le même profil Chrome et à la même origine que le serveur de développement.
+
+Arrêter d’abord un éventuel `npm run dev` avec Ctrl+C : le lanceur refuse de démarrer si le port 5173 est occupé. Fermer l’onglet Chrome laisse le serveur actif. Après enregistrement et fin des opérations CNC, quitter **ALE PCB Studio** depuis le Dock ou son menu (Cmd+Q) pour arrêter le serveur.
+
+Pour reconstruire le package après une modification du code, quitter le lanceur puis exécuter sur macOS avec les outils de ligne de commande Xcode et un binaire officiel autonome de Node.js :
+
+```sh
+npm run test:package
+npm run package:mac
+```
+
+Le script inclut le site compilé, Node.js et les licences, compile le lanceur natif pour l’architecture du Mac de construction, puis produit `release/ALE-PCB-Studio-macOS-arm64.zip` sur Apple Silicon (`x86_64` sur Intel). Le premier packaging télécharge la licence correspondant à Node ; les suivants réutilisent `.packaging-cache/`. Le package est signé localement, sans certificat Developer ID ni notarisation Apple ; sa distribution sur un autre Mac peut nécessiter une autorisation macOS. Le ZIP est autonome et ne dépend pas du dossier source.
+
 ## Parcours normal de fabrication
 
 ALE présente désormais un seul atelier. Les commandes de projet sont en haut, les fichiers et opérations à gauche, la carte au centre, les paramètres de l’opération à droite et le pilotage CNC dans un panneau compact intégré. Les exemples, coupons et écrans de qualification sont absents de l’interface normale ; l’URL `?developer=1` les réserve aux tests historiques.

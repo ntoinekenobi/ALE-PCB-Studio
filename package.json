@@ -10,6 +10,8 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "npm run licenses && tsc --noEmit && vite build",
+    "package:mac": "npm run build && node scripts/package-macos.mjs",
+    "test:package": "node --test scripts/macos/server.test.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "check": "tsc --noEmit && node scripts/check-boundaries.mjs",
     "test": "vitest run",

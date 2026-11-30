@@ -11,6 +11,7 @@ import type {
 import { simulationPosition } from "../project/simulation";
 import {
   copperTransformLabel,
+  projectMirrorAxes,
   transformPoint,
   usefulWorkArea,
   workOrigin,
@@ -75,34 +76,7 @@ export function BoardStage({
         }
       : null;
   }, [geometry, layers]);
-  const mirrorAxis =
-    manufacturing.mirrorAxisX ??
-    (() => {
-      const reference =
-        geometry.find(
-          (item) =>
-            layers.find((layer) => layer.id === item.id)?.kind === "outline",
-        ) ?? geometry.find((item) => item.id === operation?.layerId);
-      return reference
-        ? (reference.bounds.minX + reference.bounds.maxX) / 2
-        : bounds
-          ? (bounds.minX + bounds.maxX) / 2
-          : 0;
-    })();
-  const mirrorAxisY =
-    manufacturing.mirrorAxisY ??
-    (() => {
-      const reference =
-        geometry.find(
-          (item) =>
-            layers.find((layer) => layer.id === item.id)?.kind === "outline",
-        ) ?? geometry.find((item) => item.id === operation?.layerId);
-      return reference
-        ? (reference.bounds.minY + reference.bounds.maxY) / 2
-        : bounds
-          ? (bounds.minY + bounds.maxY) / 2
-          : 0;
-    })();
+  const { x: mirrorAxis, y: mirrorAxisY } = projectMirrorAxes(layers, geometry, manufacturing);
   const transformedView = display.viewMode !== "source";
   const machiningView = display.viewMode === "machining";
   const origin=workOrigin(manufacturing), usefulArea=usefulWorkArea(manufacturing);

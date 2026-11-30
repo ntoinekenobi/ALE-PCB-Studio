@@ -1,3 +1,4 @@
+import { workOrigin } from "../project/transforms";
 /** Independent GRBL 1.1-subset parser. No CAM, TraceMill or Clipper imports. */
 import type { Analysis, Point3, Segment } from "../cam/contracts";
 import type { ManufacturingSetup } from "../project/model";
@@ -19,6 +20,8 @@ export interface GcodeReport extends Analysis {
 }
 export interface GcodeAnalyzeOptions {
   policy?: "generated" | "external"; machine?: MachineProfile; stock?: ManufacturingSetup;
+  /** Explicit depth chosen for a generated drilling/cutout operation, including spoilboard. */
+  authorizedDepth?: number;
   toolDiameter?: number; safeZ?: number; arcTolerance?: number; initialPosition?: Point3;
 }
 type Motion = 0 | 1 | 2 | 3;
@@ -142,7 +145,18 @@ export function analyzeGcodeProgram(text: string, options: GcodeAnalyzeOptions =
   const radius=Math.max(0,options.toolDiameter??0)/2;
   for(const segment of segments){const cutting=Math.min(segment.from.z,segment.to.z)<0,margin=cutting?radius:0;
     if(options.machine){const {limitsX,limitsY,limitsZ}=options.machine;if(limitsX&&limitsY&&limitsZ&&[segment.from,segment.to].some(p=>p.x<limitsX.min+margin||p.x>limitsX.max-margin||p.y<limitsY.min+margin||p.y>limitsY.max-margin||p.z<limitsZ.min||p.z>limitsZ.max))error(segment.line,"MACHINE_LIMIT","déplacement hors des limites du profil machine")}
-    const stock=options.stock;if(stock?.stockConfigured&&cutting){if([segment.from,segment.to].some(p=>p.x<stock.stockOriginX+margin||p.x>stock.stockOriginX+stock.stockWidth-margin||p.y<stock.stockOriginY+margin||p.y>stock.stockOriginY+stock.stockHeight-margin||p.z<-stock.stockThickness-1))error(segment.line,"STOCK_LIMIT","usinage hors de la plaque brute déclarée");for(const zone of stock.forbiddenZones)if(touchesRect(segment.from,segment.to,{x:zone.x-margin,y:zone.y-margin,width:zone.width+2*margin,height:zone.height+2*margin}))error(segment.line,"FORBIDDEN_ZONE",`trajectoire dans la zone interdite « ${zone.name} »`)}
+    const stock=options.stock;
+    if(stock?.stockConfigured&&cutting){
+      const origin=workOrigin(stock);
+      if([segment.from,segment.to].some(p=>p.x<stock.stockOriginX-origin.x+margin||p.x>stock.stockOriginX-origin.x+stock.stockWidth-margin||p.y<stock.stockOriginY-origin.y+margin||p.y>stock.stockOriginY-origin.y+stock.stockHeight-margin))
+        error(segment.line,"STOCK_LIMIT","usinage hors des limites XY de la plaque brute déclarée");
+      const depth=Number.isFinite(options.authorizedDepth)&&options.authorizedDepth!>0
+        ? options.authorizedDepth! : stock.stockThickness+1;
+      const actualDepth=-Math.min(segment.from.z,segment.to.z);
+      if(actualDepth>depth+EPS)
+        error(segment.line,"STOCK_DEPTH",`profondeur ${actualDepth.toFixed(3)} mm supérieure à la profondeur autorisée ${depth.toFixed(3)} mm`);
+      for(const zone of stock.forbiddenZones)if(touchesRect(segment.from,segment.to,{x:zone.x-origin.x-margin,y:zone.y-origin.y-margin,width:zone.width+2*margin,height:zone.height+2*margin}))error(segment.line,"FORBIDDEN_ZONE",`trajectoire dans la zone interdite « ${zone.name} »`);
+    }
   }
   if(options.machine){if(!options.machine.limitsX||!options.machine.limitsY||!options.machine.limitsZ)assumptions.add("limites machine non confirmées : contrôle XYZ matériel indisponible");if(options.machine.maxFeedXY===null||options.machine.maxFeedZ===null)assumptions.add("vitesses machine non confirmées : estimation des rapides à 600 mm/min");if(options.machine.maxSpindle===null)assumptions.add("vitesse maximale de broche non confirmée")}
   for(const assumption of assumptions)warning(0,"ASSUMPTION",assumption);

@@ -65,10 +65,13 @@ test("le panneau CNC intégré connecte, diagnostique et arme sans changer de pa
 });
 test("le palpage Z reste directement accessible dans la page principale", async ({ page }) => {
   await installSerialMock(page); await openMachine(page);
+  await page.getByLabel("Importer Gerber et Excellon", { exact: true }).setInputFiles("public/fixtures/p2/coupon-PTH.drl");
   const panel = page.getByRole("region", { name: "Pilotage CNC intégré" });
   page.once("dialog", dialog=>dialog.accept());
   await panel.getByRole("button", { name: "Connecter la CNC", exact: true }).click();
   await panel.getByRole("button", { name: "Palper Z", exact: true }).click();
+  await page.getByRole("dialog", { name: "Avez-vous fixé la sonde ?" }).getByRole("button", { name: /^Sonde fixée/ }).click();
+  await page.getByRole("dialog", { name: "Retirez la sonde et les pinces" }).getByRole("button", { name: "Sonde et pinces retirées", exact: true }).click();
   await panel.getByText("Informations techniques", { exact: true }).click();
   await expect(page.getByLabel("Console GRBL technique")).toContainText("G91");
   await expect(page.getByLabel("Console GRBL technique")).toContainText("G92 Z2.800");

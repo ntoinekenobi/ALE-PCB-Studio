@@ -17,6 +17,8 @@ import {
 import {
   CNCFRAISES_T01_ID,
   CNCFRAISES_T02_ID,
+  CNCFRAISES_T03_ID,
+  CNCFRAISES_T04_ID,
   applyToolProfile,
   cncFraisesTools,
   createOperation,
@@ -266,9 +268,10 @@ describe("Adaptation CAM P1", () => {
     expect(r.estimatedSeconds).toBeGreaterThan(0);
     const legacy = calculate({ ...input(fixtures[0]), tool: DEFAULT_TOOL });
     expect(r.cam.analysis.segments.length).toBe(
-      legacy.analysis.segments.length,
+      legacy.analysis.segments.length + 1,
     );
-    r.cam.analysis.segments.forEach((s, i) => {
+    expect(r.cam.analysis.segments.at(-1)!.to).toMatchObject({ x: 0, y: 0, z: 5 });
+    r.cam.analysis.segments.slice(0, -1).forEach((s, i) => {
       expect(s.to.x).toBeCloseTo(legacy.analysis.segments[i].to.x - 1, 4);
       expect(s.to.y).toBeCloseTo(legacy.analysis.segments[i].to.y - 1, 4);
     });
@@ -293,7 +296,7 @@ describe("Adaptation CAM P1", () => {
       maxY: -19,
     });
     expect(r.cam.exportAllowed).toBe(true);
-    expect(r.cam.analysis.segments.every((s) => s.to.x < 0 && s.to.y < 0)).toBe(
+    expect(r.cam.analysis.segments.slice(0, -1).every((s) => s.to.x < 0 && s.to.y < 0)).toBe(
       true,
     );
   });
@@ -323,7 +326,7 @@ describe("Adaptation CAM P1", () => {
     const p = project();
     p.operations[0].params.width = 0.3;
     const r = calculateWorkshop(p, p.selectedOperation);
-    expect(r.passes).toBe(4);
+    expect(r.passes).toBe(3);
     expect(r.isolationWidth).toBeGreaterThanOrEqual(0.3);
     expect(r.cam.exportAllowed).toBe(true);
   });
@@ -473,28 +476,42 @@ describe("Projets et outils portables", () => {
     expect(tools.filter((t) => t.example && t.kind === "vbit").map((t) => t.angle)).toEqual([
       15, 20, 30, 60, 90,
     ]);
-    expect(tools.filter((t) => !t.example).map((t) => t.id)).toEqual([
-      CNCFRAISES_T01_ID, CNCFRAISES_T02_ID,
+    expect(tools.filter((t) => !t.example && t.kind !== "drill").map((t) => t.id)).toEqual([
+      CNCFRAISES_T01_ID, CNCFRAISES_T02_ID, CNCFRAISES_T03_ID, CNCFRAISES_T04_ID,
     ]);
     tools.forEach((t) => expect(validateTool(t)).toEqual(t));
     expect(() => validateTool({ ...tools[0], tipDiameter: -1 })).toThrow();
   });
-  it("intègre les deux outils CncFraises sans écraser les outils personnalisés", () => {
-    const custom = { ...seedTools()[2], id: "custom-preserved", name: "Mon outil", angle: 42 };
-    const merged = mergeCncFraisesTools([custom]);
+  it("complète une ancienne bibliothèque CncFraises sans écraser ses outils", () => {
+    const [t01, t02] = cncFraisesTools();
+    const custom = { ...t01, id: "custom-preserved", name: "Mon outil", angle: 42 };
+    const merged = mergeCncFraisesTools([custom, t01, t02]);
     expect(merged[0]).toEqual(custom);
     expect(merged.map((tool) => tool.id)).toEqual([
       "custom-preserved", CNCFRAISES_T01_ID, CNCFRAISES_T02_ID,
+      CNCFRAISES_T03_ID, CNCFRAISES_T04_ID,
     ]);
+    expect(merged.slice(-2).map(({ reference, angle, tipDiameter, shankDiameter }) =>
+      [reference, angle, tipDiameter, shankDiameter])).toEqual([
+      ["PJ22EVOMAX", 22, 0.1, 3.175],
+      ["PJ1D45EVOMAX", 45, 0.1, 3.175],
+    ]);
+    const p = project();
+    const isolation = createOperation(p.layers[0], merged, "isolation");
+    isolation.params.depth = 0.08;
+    for (const tool of merged.slice(-2)) {
+      expect(isToolCompatibleWithOperation(tool, "isolation")).toBe(true);
+      expect(applyToolProfile(isolation, tool).params.depth).toBe(0.08);
+    }
     expect(mergeCncFraisesTools(merged)).toEqual(merged);
   });
   it("sélectionne T01 et ses préréglages pour la première isolation", () => {
     const p = project(), operation = createOperation(p.layers[0], p.tools, "isolation");
     const t01 = cncFraisesTools().find((tool) => tool.id === CNCFRAISES_T01_ID)!;
     expect(operation.toolId).toBe(CNCFRAISES_T01_ID);
-    expect(operation.params).toMatchObject({ depth: 0.06, passes: 1, feedXY: 100, feedZ: 30 });
+    expect(operation.params).toMatchObject({ depth: 0.11, passes: 1, feedXY: 100, feedZ: 30 });
     const effective = t01.tipDiameter + 2 * operation.params.depth * Math.tan(t01.angle * Math.PI / 360);
-    expect(effective).toBeCloseTo(0.1321539, 7);
+    expect(effective).toBeCloseTo(0.1589488, 7);
     expect(t01).toMatchObject({ autoLevelSpacing: 5, directCopperProbe: true, flutes: 1, shankDiameter: 3.175, fluteLength: 6, overallLength: 38 });
   });
   it("filtre les outils par opération et applique leurs paramètres enregistrés", () => {
@@ -524,7 +541,7 @@ describe("Projets et outils portables", () => {
     });
     const withT01 = applyToolProfile(isolation, t01);
     expect(withT01.params).toMatchObject({
-      depth: 0.06,
+      depth: 0.11,
       passes: 1,
       feedXY: 100,
       feedZ: 30,

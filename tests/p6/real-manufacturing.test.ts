@@ -23,7 +23,7 @@ class RealMockTransport implements GrblTransport {
   realtime: GrblRealtimeCommand[] = [];
   private listeners = new Set<(event: GrblTransportEvent) => void>();
   subscribe(listener: (event: GrblTransportEvent) => void) { this.listeners.add(listener); return () => this.listeners.delete(listener) }
-  private emit(data: string) { for (const listener of this.listeners) listener({ type: "data", data }) }
+  protected emit(data: string) { for (const listener of this.listeners) listener({ type: "data", data }) }
   async connect() { this.connected = true; this.emit("Grbl 1.1h ['$' for help]\r\n<Idle|MPos:0,0,0|WPos:0,0,0|Bf:15,128>\r\n") }
   async disconnect(reason = "test") { this.connected = false; for (const listener of this.listeners) listener({ type: "disconnected", reason }) }
   async writeRealtime(command: GrblRealtimeCommand) {
@@ -42,6 +42,48 @@ class RealMockTransport implements GrblTransport {
     else queueMicrotask(() => this.emit("ok\r\n<Idle|MPos:0,0,0|WPos:0,0,0|Bf:15,128>\r\n"));
   }
   inject(line: string) { this.emit(`${line}\r\n`) }
+}
+
+class StoppableTransport extends RealMockTransport {
+  cutting = false;
+  spindleReportedRunning = false;
+  driftAfterReset = false;
+  private stopState = "Run";
+  private machine = "10,20,-1";
+  private work = "4,6,-0.05";
+
+  override async writeRealtime(command: GrblRealtimeCommand) {
+    if (!this.cutting) return super.writeRealtime(command);
+    this.realtime.push(command);
+    if (command === "!") this.stopState = "Hold:1";
+    if (command === "?") {
+      const work = this.work.split(",").map(Number);
+      const offset = this.machine.split(",").map((value, axis) => Number(value) - work[axis]);
+      const wco = this.stopState === "Hold:1" ? "" : `|WCO:${offset.join(",")}`;
+      this.emit(`<${this.stopState}|MPos:${this.machine}${wco}${this.spindleReportedRunning ? "|A:S" : ""}>\r\n`);
+      if (this.stopState === "Hold:1") this.stopState = "Hold:0";
+    }
+    if (command === "spindle-stop") {
+      if (this.stopState !== "Hold:0" || !this.spindleReportedRunning)
+        throw new Error("Bascule de broche non confirmée");
+      this.spindleReportedRunning = false;
+    }
+    if (command === "reset") {
+      if (this.stopState !== "Hold:0") throw new Error("Reset avant immobilisation");
+      this.stopState = "Idle";
+      if (this.driftAfterReset) this.machine = "11,20,-1";
+      this.work = this.machine;
+      this.emit("Grbl 1.1h ['$' for help]\r\n");
+    }
+  }
+
+  override async writeLine(line: string) {
+    if (!this.cutting || line.startsWith("$")) return super.writeLine(line);
+    this.writes.push(line);
+    if (this.stopState !== "Idle") return;
+    if (line.startsWith("G21 G90 G92")) this.work = "4,6,-0.05";
+    this.emit("ok\r\n");
+  }
 }
 
 const authorization: RealProgramAuthorization = {
@@ -89,6 +131,49 @@ describe("P6 parcours à vide", () => {
 });
 
 describe("P6 streaming GRBL réel", () => {
+  it.each([false, true])("immobilise et arrête sans déplacement après reset, position changée : %s", async (drift) => {
+    const transport = new StoppableTransport();
+    const session = new GrblSession(transport, cloneGenericProfile());
+    await session.connect();
+    await session.runReadOnlyDiagnostic();
+    session.armRealMotion(true);
+    await session.setWorkZero(["X", "Y", "Z"]);
+    transport.cutting = true;
+    transport.driftAfterReset = drift;
+    session.load(engraving, authorization);
+    await session.start();
+    const start = transport.writes.length;
+    expect(await session.stopManufacturing()).toBe(!drift);
+    expect(transport.realtime.filter((value) => value !== "?")).toEqual(["!", "reset"]);
+    expect(transport.writes.slice(start)).toEqual(drift
+      ? ["M5", "$G"]
+      : ["M5", "$G", "G21 G90 G92 X4.000 Y6.000 Z-0.050"]);
+    expect(session.snapshot().workOriginReady).toBe(!drift);
+    expect(session.snapshot().requiresReload).toBe(true);
+    await expect(session.resume()).rejects.toThrow(/Reprise automatique interdite/);
+    session.dispose();
+  });
+  it("garde l’arrêt de broche accessible après une erreur pendant un perçage", async () => {
+    const transport = new StoppableTransport();
+    const session = new GrblSession(transport, cloneGenericProfile());
+    await session.connect();
+    await session.runReadOnlyDiagnostic();
+    session.armRealMotion(true);
+    await session.setWorkZero(["X", "Y", "Z"]);
+    transport.cutting = true;
+    transport.spindleReportedRunning = true;
+    session.load(engraving, { ...authorization, operationKind: "drill" });
+    await session.start();
+    transport.inject("error:20");
+    expect(session.snapshot().programNeedsStop).toBe(true);
+    expect(await session.stopManufacturing()).toBe(false);
+    expect(transport.realtime.filter((command) => command !== "?"))
+      .toEqual(["!", "spindle-stop", "reset"]);
+    expect(transport.writes).toContain("M5");
+    expect(session.snapshot().workOriginReady).toBe(false);
+    expect(session.snapshot().programNeedsStop).toBe(false);
+    session.dispose();
+  });
   it("exige les confirmations puis confirme l’exécution uniquement à Idle", async () => {
     const { session } = await armedSession();
     expect(() => session.load(engraving)).toThrow(/confirmations de fabrication/);

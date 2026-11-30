@@ -15,6 +15,7 @@ class MockSerialPort implements SerialPortLike {
   probeFailure = false;
   retractStatusPolls = 0;
   spindleRunning = false;
+  private workXY = "0.000,0.000";
   fragmented = false;
   responseDelay = 0;
   startupDelay = 0;
@@ -61,6 +62,10 @@ class MockSerialPort implements SerialPortLike {
       "$N": "$N0=\r\n$N1=\r\nok\r\n",
     };
     if (responses[line]) { this.emit(responses[line]); return }
+    const knownXY = /^G21 G92 X(-?[\d.]+) Y(-?[\d.]+)$/.exec(line);
+    if (knownXY) this.workXY = knownXY.slice(1).join(",");
+    if (line === "G0 X0") this.workXY = `0.000,${this.workXY.split(",")[1]}`;
+    if (line === "G0 Y0") this.workXY = `${this.workXY.split(",")[0]},0.000`;
     if (/^\$J=/.test(line)) { this.emit("ok\r\n<Idle|MPos:0.100,0.000,0.000|WPos:0.100,0.000,0.000>\r\n"); return }
     if (/G38\.2/.test(line)) {
       if (this.probeActive) { this.emit("ALARM:4\r\n"); return }
@@ -81,7 +86,7 @@ class MockSerialPort implements SerialPortLike {
       return `<Run|MPos:0.000,0.000,-1.250|WPos:0.000,0.000,-1.250${this.probeActive ? "|Pn:P" : ""}>\r\n`;
     }
     if (this.probeActive && this.retractStatusPolls) this.probeActive = false;
-    return `<Idle|MPos:0.000,0.000,0.000|WPos:0.000,0.000,0.000${this.probeActive ? "|Pn:P" : ""}>\r\n`;
+    return `<Idle|MPos:0.000,0.000,0.000|WPos:${this.workXY},0.000${this.probeActive ? "|Pn:P" : ""}>\r\n`;
   }
 }
 
@@ -177,10 +182,58 @@ describe("P4B pilotage manuel réel protégé", () => {
     expect(port.writes.some((line) => /^\$\d+=/.test(line))).toBe(false);
   });
 
-  it("interdit homing, retour automatique et exécution d’un programme réel", async () => {
+  it("rétablit XY sur un point connu sans mouvement et sans valider Z", async () => {
+    const { port, session } = create();
+    await session.connect();
+    await session.runReadOnlyDiagnostic();
+    session.armRealMotion(true);
+    const start = port.writes.length;
+    port.spindleRunning = true;
+    await expect(session.setKnownWorkXY(39.375, 13.3)).rejects.toThrow(/broche/);
+    expect(port.writes.slice(start)).toEqual(["$G"]);
+    port.spindleRunning = false;
+    await session.setKnownWorkXY(39.375, 13.3);
+    expect(port.writes.slice(start + 1)).toEqual(["$G", "?", "G21 G92 X39.375 Y13.300", "?"]);
+    expect(session.snapshot().wpos).toEqual({ x: 39.375, y: 13.3, z: 0 });
+    expect(session.snapshot().workOriginReady).toBe(false);
+  });
+  it("interdit un retour sans références et une exécution sans autorisation", async () => {
     const { session } = create(); await session.connect(); await wait();
     expect(() => session.load("G0 X1")).toThrow(/interdite/);
-    await expect(session.returnToWorkOrigin(5)).rejects.toThrow(/désactivé/);
+    await session.runReadOnlyDiagnostic(); session.armRealMotion(true);
+    await expect(session.returnToWorkOrigin(5)).rejects.toThrow(/références XY et Z/);
+  });
+
+  it("revient à XY0 à hauteur constante avec XY recalé et un zéro Z non validé", async () => {
+    const { port, session } = create();
+    await session.connect();
+    await session.runReadOnlyDiagnostic();
+    session.armRealMotion(true);
+    await expect(session.returnToWorkOrigin("current")).rejects.toThrow(/repère XY valide/);
+    await session.setKnownWorkXY(39.375, 13.3);
+    expect(session.snapshot().workXYReady).toBe(true);
+    expect(session.snapshot().workOriginReady).toBe(false);
+    const start = port.writes.length;
+    await session.returnToWorkOrigin("current");
+    expect(port.writes.slice(start).filter((line) => line !== "?")).toEqual([
+      "M5", "G90 G21", "G0 X0", "G0 Y0",
+    ]);
+    expect(session.snapshot().wpos).toEqual({ x: 0, y: 0, z: 0 });
+    expect(session.snapshot().workOriginReady).toBe(false);
+  });
+
+  it("revient à XY0 après arrêt de broche et dégagement Z, sans réécrire les origines", async () => {
+    const { port, session } = create(); await session.connect(); await wait();
+    await session.runReadOnlyDiagnostic(); session.armRealMotion(true);
+    await session.setWorkZero(["X", "Y", "Z"]);
+    const start = port.writes.length;
+    await session.returnToWorkOrigin(5);
+    expect(port.writes.slice(start).filter((line) => line !== "?")).toEqual([
+      "M5", "G90 G21", "G0 Z5.000", "G0 X0", "G0 Y0",
+    ]);
+    expect(session.snapshot().workOriginReady).toBe(true);
+    await session.interrupt();
+    await expect(session.returnToWorkOrigin(5)).rejects.toThrow(/Idle/);
   });
 });
 

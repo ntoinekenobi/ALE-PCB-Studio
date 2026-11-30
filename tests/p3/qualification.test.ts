@@ -192,7 +192,7 @@ describe("P3 transport et contrôleur GRBL virtuels", () => {
     resetSession.load("G0 X1\nM30");
     await resetSession.reset();
     expect(resetSession.snapshot().requiresReload).toBe(true);
-    await expect(resetSession.start()).rejects.toThrow(/Rechargement/);
+    await expect(resetSession.start()).rejects.toThrow(/Relancer explicitement l’opération/);
   });
 
   it("gèle la file sur error et ALARM", async () => {

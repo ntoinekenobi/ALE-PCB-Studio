@@ -1,3 +1,4 @@
+import { ensurePcbDrills, pcbDrill, sameDrillDiameter, standardDrillDiameters } from "./drills";
 import type {
   Bounds,
   CamResult,
@@ -201,7 +202,7 @@ export interface ManufacturingPackage {
 }
 export const uid = () => crypto.randomUUID();
 export const DEFAULT_PARAMS: Machining = {
-  depth: 0.1,
+  depth: 0.11,
   passes: 1,
   width: 0.15,
   stepDown: 0.5,
@@ -264,7 +265,34 @@ export function defaultTools(): ToolProfile[] {
 }
 export const CNCFRAISES_T01_ID = "cncfraises-pj1d30evomax";
 export const CNCFRAISES_T02_ID = "cncfraises-fc2d1004ftevo";
+export const CNCFRAISES_T03_ID = "cncfraises-pj22evomax";
+export const CNCFRAISES_T04_ID = "cncfraises-pj1d45evomax";
+
 export function cncFraisesTools(): ToolProfile[] {
+  const extraVBits = [
+    { id: CNCFRAISES_T03_ID, number: "T03", reference: "PJ22EVOMAX", angle: 22 },
+    { id: CNCFRAISES_T04_ID, number: "T04", reference: "PJ1D45EVOMAX", angle: 45 },
+  ].map(({ id, number, reference, angle }): ToolProfile => ({
+    id,
+    name: `${number} · CncFraises ${reference}`,
+    kind: "vbit",
+    angle,
+    tipDiameter: 0.1,
+    diameter: 3.175,
+    feedXY: DEFAULT_PARAMS.feedXY,
+    feedZ: DEFAULT_PARAMS.feedZ,
+    spindle: DEFAULT_PARAMS.spindle,
+    example: false,
+    category: "my-tools",
+    reference,
+    manufacturer: "CncFraises",
+    toolType: "Pointe javelot V-Cut",
+    material: "Carbure",
+    flutes: 1,
+    shankDiameter: 3.175,
+    overallLength: 38,
+    experimental: true,
+  }));
   return [
     {
       id: CNCFRAISES_T01_ID,
@@ -288,7 +316,7 @@ export function cncFraisesTools(): ToolProfile[] {
       overallLength: 38,
       directCopperProbe: true,
       experimental: true,
-      presetDepth: 0.06,
+      presetDepth: 0.11,
       presetPasses: 1,
       autoLevelSpacing: 5,
     },
@@ -316,11 +344,18 @@ export function cncFraisesTools(): ToolProfile[] {
       directCopperProbe: false,
       experimental: true,
     },
+    ...extraVBits,
   ];
 }
 export function mergeCncFraisesTools(tools: ToolProfile[]): ToolProfile[] {
   const ids = new Set(tools.map((tool) => tool.id));
-  return [...tools, ...cncFraisesTools().filter((tool) => !ids.has(tool.id))];
+  // Replace the former built-in default while preserving custom presets and existing operations.
+  const migrated = tools.map((tool) => tool.id === CNCFRAISES_T01_ID && tool.presetDepth === 0.06
+    ? { ...tool, presetDepth: 0.11 } : tool);
+  return [...migrated, ...cncFraisesTools().filter((tool) => !ids.has(tool.id))];
+}
+export function mergeWorkshopTools(tools: ToolProfile[]): ToolProfile[] {
+  return ensurePcbDrills(mergeCncFraisesTools(tools));
 }
 export function seedTools(): ToolProfile[] {
   return [
@@ -339,58 +374,7 @@ export function seedTools(): ToolProfile[] {
       example: true,
       category: "examples",
     },
-    {
-      id: "drill08",
-      name: "Foret PCB Ø0,8 mm",
-      kind: "drill",
-      angle: 118,
-      tipDiameter: 0,
-      diameter: 0.8,
-      feedXY: 100,
-      feedZ: 30,
-      spindle: 10000,
-      example: true,
-      category: "examples",
-    },
-    {
-      id: "drill10",
-      name: "Foret PCB Ø1 mm",
-      kind: "drill",
-      angle: 118,
-      tipDiameter: 0,
-      diameter: 1,
-      feedXY: 100,
-      feedZ: 30,
-      spindle: 10000,
-      example: true,
-      category: "examples",
-    },
-    {
-      id: "drill12",
-      name: "Foret PCB Ø1,2 mm",
-      kind: "drill",
-      angle: 118,
-      tipDiameter: 0,
-      diameter: 1.2,
-      feedXY: 100,
-      feedZ: 30,
-      spindle: 10000,
-      example: true,
-      category: "examples",
-    },
-    {
-      id: "drill32",
-      name: "Foret PCB Ø3,2 mm",
-      kind: "drill",
-      angle: 118,
-      tipDiameter: 0,
-      diameter: 3.2,
-      feedXY: 100,
-      feedZ: 30,
-      spindle: 10000,
-      example: true,
-      category: "examples",
-    },
+    ...standardDrillDiameters.map(pcbDrill),
   ];
 }
 
@@ -450,6 +434,7 @@ const hashText = (text: string) => {
 };
 export function projectPhysicalFingerprint(project: Project) {
   return hashText(JSON.stringify({
+    probeCoordinateVersion: 3,
     layers: project.layers.map((layer) => [layer.id, layer.kind, hashText(layer.text)]),
     operations: project.operations,
     tools: project.operations.map((operation) => {
@@ -474,11 +459,12 @@ export function createOperation(
       ? tools.find(
           (t) =>
             t.kind === "drill" &&
-            Math.abs(t.diameter - targetDiameter) < 0.005,
+            sameDrillDiameter(t.diameter, targetDiameter),
         )
       : undefined) ??
-    tools.find((t) => t.kind === wantedKind) ??
-    tools[0];
+    (kind === "drill" && targetDiameter !== undefined
+      ? undefined
+      : tools.find((t) => t.kind === wantedKind) ?? tools[0]);
   const labels: Record<OperationKind, string> = {
     isolation: "Isolation",
     clear: "Dégagement cuivre",

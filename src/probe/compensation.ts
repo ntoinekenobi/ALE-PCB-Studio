@@ -71,8 +71,9 @@ export function compensateGcodeWithHeightMap(
     throw new Error(`G-Code original refusé : ${originalAnalysis.errors.map((item) => `L${item.line} ${item.message}`).join("; ")}`);
   const valid = map.points.filter((point) => point.valid && point.z !== null);
   if (valid.length !== map.points.length) throw new Error("Compensation refusée : carte incomplète ou points invalides");
-  const referenceZ = map.referenceZ ?? valid[0]?.z ?? undefined;
-  if (referenceZ === undefined || !Number.isFinite(referenceZ)) throw new Error("Référence Z de la carte absente");
+  // Real probe heights are already expressed relative to the work Z0.
+  const referenceZ = map.source === "real-probe" ? 0 : map.referenceZ ?? valid[0]?.z;
+  if (referenceZ == null || !Number.isFinite(referenceZ)) throw new Error("Référence Z de la carte absente");
   const corrections = valid.map((point) => point.z! - referenceZ),
     minCorrection = Math.min(...corrections), maxCorrection = Math.max(...corrections);
   if (maxCorrection - minCorrection > 2) throw new Error("Variation de surface supérieure au domaine P5 de 2 mm");
@@ -93,7 +94,15 @@ export function compensateGcodeWithHeightMap(
       if (Math.min(segment.from.z, segment.to.z) >= 0) {
         const motion = segment.rapid ? "G0" : "G1",
           feed = segment.rapid ? "" : ` F${segment.feed.toFixed(3)}`;
-        output.push(`${motion} X${segment.to.x.toFixed(4)} Y${segment.to.y.toFixed(4)} Z${segment.to.z.toFixed(4)}${feed}`);
+        const verticalApproach = segment.rapid &&
+          segment.from.x === segment.to.x && segment.from.y === segment.to.y &&
+          segment.to.z < segment.from.z;
+        const insideGrid = segment.to.x >= map.x[0] && segment.to.x <= map.x.at(-1)! &&
+          segment.to.y >= map.y[0] && segment.to.y <= map.y.at(-1)!;
+        const approachLift = verticalApproach && insideGrid
+          ? Math.max(0, interpolateHeight(map, segment.to.x, segment.to.y) - referenceZ)
+          : 0;
+        output.push(`${motion} X${segment.to.x.toFixed(4)} Y${segment.to.y.toFixed(4)} Z${(segment.to.z + approachLift).toFixed(4)}${feed}`);
         generatedSegments++;
         continue;
       }

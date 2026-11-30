@@ -331,6 +331,7 @@ pre {
 }
 .layer-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
   margin: 7px 0 0 20px;
@@ -1465,3 +1466,40 @@ pre {
 .auto-level-primary{font-weight:800!important;background:#196452!important;border-color:#64d9c1!important;color:#fff!important;padding:12px!important}.auto-level-advanced{border-top:1px solid #2d4b55;padding-top:8px}.auto-level-advanced>summary{cursor:pointer;color:#9fb8c2;font-size:.7rem}.auto-level-advanced[open]{display:grid;gap:8px}.auto-level-status{grid-column:1/-1;font-size:.68rem;color:#7edfc9}
 .spacing-presets{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.spacing-presets button.selected{border-color:#64d9c1;background:#184b43}.grid-summary{font-weight:700;color:#8fe1d0}.work-area{font-size:.66rem;color:#91a9b4;line-height:1.45}.auto-level-controls label small{font-size:.62rem;color:#8199a5}
 .placement-warning{display:grid;gap:7px;padding:9px;border:1px solid #d49a55;border-radius:5px;background:#30271d;color:#f3c27e}.auto-level-toolpaths line{stroke:#f7f1da;stroke-width:1.2;vector-effect:non-scaling-stroke;opacity:.9}
+.integrated-cnc.cnc-collapsed > :not(.integrated-cnc-header) {
+  display: none;
+}
+.integrated-cnc:not(.cnc-collapsed):has(> .auto-level-panel) {
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+.height-map-tools { display: flex; gap: 6px; }
+.height-map-3d { cursor: grab; touch-action: none; }
+.height-map-3d:active { cursor: grabbing; }
+.height-map-3d polyline { vector-effect: non-scaling-stroke; }
+.compact-tool-prep {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #38515d;
+  border-radius: 4px;
+}
+.compact-tool-prep legend,
+.compact-tool-prep summary { font-size: .72rem; }
+.compact-tool-prep label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: flex-start;
+}
+.compact-tool-prep input[type="checkbox"] { width: auto; }
+
+/* Centered confirmations stay outside the scrolling CNC panel. */
+.cnc-confirmation-layer .modal-backdrop { z-index: 1000; padding: 18px; }
+.cnc-confirmation-layer .modal { width: 600px; border: 2px solid #d8a357; }
+.cnc-confirmation-layer .modal > header h2 { font-size: clamp(22px, 3vw, 28px); }
+.cnc-confirmation-layer .modal .cnc-confirmation-kicker { color: #efc98e; font-size: 12px; font-weight: 700; letter-spacing: .08em; }
+.cnc-confirmation-steps { display: grid; gap: 15px; padding-left: 24px; margin: 22px 0; font-size: 16px; line-height: 1.6; color: #e4edf2; }
+.cnc-confirmation-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
+.cnc-confirmation-actions button { min-height: 48px; padding: 12px 18px; font-size: 15px; }
+.cnc-confirmation-actions .cnc-confirmation-accept { background: #d8a357; border-color: #d8a357; color: #14232c; font-weight: 700; }

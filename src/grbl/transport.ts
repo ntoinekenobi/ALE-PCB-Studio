@@ -1,4 +1,4 @@
-export type GrblRealtimeCommand = "?" | "!" | "~" | "reset" | "jog-cancel";
+export type GrblRealtimeCommand = "?" | "!" | "~" | "reset" | "jog-cancel" | "spindle-stop";
 export type GrblTransportEvent =
   | { type: "data"; data: string }
   | { type: "disconnected"; reason: string };

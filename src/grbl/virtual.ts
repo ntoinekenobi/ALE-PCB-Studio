@@ -98,6 +98,8 @@ export class VirtualGrblTransport implements GrblTransport {
     } else if (command === "jog-cancel") {
       this.state = "Idle";
       this.status();
+    } else if (command === "spindle-stop") {
+      this.status();
     } else {
       this.state = "Idle";
       this.lineCount = 0;

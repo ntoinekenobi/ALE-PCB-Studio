@@ -1,3 +1,4 @@
+import { addReturnToWorkOrigin } from "../gcode/return-origin";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { analyzeGcodeProgram, type GcodeReport } from "../gcode/analyzer";
 import { addSpindleStabilization, createDryRunProgram } from "../gcode/dry-run";
@@ -30,8 +31,10 @@ import {
 } from "../probe/planning";
 import { invalidateHeightMap } from "../probe/height-map";
 import { AutoLevelPanel } from "./AutoLevelPanel";
+import { useCncConfirmation, attachProbeConfirmation, removeProbeConfirmation, launchConfirmation, toolMountedConfirmation } from "./CncConfirmation";
 
 export interface MachineProgramInput {
+  boardOutline?: import("../cam/contracts").Point[][];
   operationId?: string;
   operationName?: string;
   name: string;
@@ -56,6 +59,7 @@ interface Props {
   embedded?: boolean;
   initialPrograms: MachineProgramInput[];
   selectedOperationId?: string;
+  onSelectOperation?: (operationId: string) => void;
   manufacturing: ManufacturingSetup;
   autoLevel: AutoLevelProjectState;
   referenceFingerprint: string;
@@ -89,6 +93,11 @@ const emptySnapshot: GrblSnapshot = {
   bufferSize: 128,
   bufferIndicative: true,
   positionConfirmed: false,
+  workOriginReady: false,
+  workXYReady: false,
+  stoppingManufacturing: false,
+  probeNeedsStop: false,
+  programNeedsStop: false,
   realMotionArmed: false,
   commandInFlight: false,
   diagnosticCompleted: false,
@@ -153,6 +162,7 @@ export function MachineWorkspace({
   embedded = false,
   initialPrograms,
   selectedOperationId,
+  onSelectOperation,
   manufacturing,
   autoLevel,
   referenceFingerprint,
@@ -196,6 +206,7 @@ export function MachineWorkspace({
     [toolChangeClearance, setToolChangeClearance] = useState(8),
     [toolChangePrepared, setToolChangePrepared] = useState(false),
     [toolChangedConfirmed, setToolChangedConfirmed] = useState(false),
+    [lastPhysicalProgramId, setLastPhysicalProgramId] = useState<string | null>(null),
     [zReferenceToolId, setZReferenceToolId] = useState<string | null>(null),
     [xyReferencePreserved, setXyReferencePreserved] = useState(false),
     [plateStationary, setPlateStationary] = useState(false),
@@ -218,20 +229,28 @@ export function MachineWorkspace({
     }),
     [message, setMessage] = useState(""),
     [session, setSession] = useState<GrblSession | null>(null),
-    [autoLevelEnabled] = useState(true),
+    [autoLevelEnabled, setAutoLevelEnabled] = useState(false),
     [autoLevelOpen, setAutoLevelOpen] = useState(false),
+    [cncCollapsed, setCncCollapsed] = useState(false),
     [technicalOpen, setTechnicalOpen] = useState(false),
     [zeroedAxes, setZeroedAxes] = useState({ x: false, y: false }),
     [startedAt, setStartedAt] = useState<number | null>(null),
     [elapsedSeconds, setElapsedSeconds] = useState(0);
   const transportRef = useRef<GrblTransport | null>(null),
+    launchSectionRef = useRef<HTMLElement>(null),
     sessionRef = useRef<GrblSession | null>(null),
     completedProgramRef = useRef<string | null>(null),
     activeRunKeyRef = useRef<string | null>(null),
     activeRunDryRef = useRef(false),
     physicalReferenceSeen = useRef(false);
-  const program = programs[selected];
+  const program = embedded && selectedOperationId
+    ? programs.find((candidate) => candidate.operationId === selectedOperationId)
+    : programs[selected];
   const programKey = program?.operationId ?? program?.name ?? "";
+  const { confirm: confirmCnc, dialog: cncDialog } = useCncConfirmation(JSON.stringify([
+    programKey, program?.toolId, program?.text, referenceFingerprint,
+    snapshot.connected, snapshot.realMotionArmed, probeSettings,
+  ]));
   const completedBefore = programs
     .slice(0, selected)
     .filter(
@@ -239,9 +258,21 @@ export function MachineWorkspace({
         executionStates[candidate.operationId ?? candidate.name] ===
         "completed",
     );
-  const lastCompleted = completedBefore.at(-1);
+  const lastCompleted = lastPhysicalProgramId
+    ? programs.find((candidate) => (candidate.operationId ?? candidate.name) === lastPhysicalProgramId)
+    : completedBefore.at(-1);
   const toolChangeRequired =
     !!lastCompleted && lastCompleted.toolId !== program?.toolId;
+  const compactDrilling = embedded && program?.kind === "drill";
+  const toolChangePending = toolChangeRequired &&
+    (!toolChangedConfirmed || (!compactDrilling && !toolChangePrepared));
+  const nextDrilling = compactDrilling && executionStates[programKey] === "completed"
+    ? programs.slice(programs.indexOf(program) + 1).find((candidate) =>
+        candidate.kind === "drill" && candidate.operationId &&
+        executionStates[candidate.operationId] !== "completed")
+    : undefined;
+  const requiresFixedReference = !!program && (toolChangeRequired || program.kind !== "isolation");
+  const zReferenceReady = !!program?.toolId && zReferenceToolId === program.toolId;
   const outerCutReady =
     program?.kind !== "cutout" ||
     program.cutSide !== "outer" ||
@@ -253,10 +284,20 @@ export function MachineWorkspace({
           executionStates[candidate.operationId ?? candidate.name] ===
           "completed",
       );
-  const compensatedRecord = useMemo(() => autoLevel.compensatedPrograms.find((item) =>
-    item.name === program?.name && item.toolId === (program?.toolId ?? "unknown") && item.mapId === autoLevel.map?.id),
-    [autoLevel.compensatedPrograms, autoLevel.map?.id, program]);
-  const executionText = executionVariant === "compensated" ? compensatedRecord?.compensatedGcode : program?.text;
+  const compensatedRecord = useMemo(() => {
+    if (!program || !autoLevel.map || autoLevel.map.invalidatedReason ||
+        autoLevel.map.referenceFingerprint !== referenceFingerprint) return undefined;
+    return autoLevel.compensatedPrograms.find((item) =>
+      item.name === program.name && item.toolId === (program.toolId ?? "unknown") &&
+      item.mapId === autoLevel.map?.id && item.originalGcode === program.text && !item.analysisErrors.length);
+  }, [autoLevel.compensatedPrograms, autoLevel.map, program, referenceFingerprint]);
+  const sourceExecutionText = executionVariant === "compensated" ? compensatedRecord?.compensatedGcode : program?.text;
+  const returnClearanceValid = Number.isFinite(returnClearance) && returnClearance >= 0.5 && returnClearance <= 50;
+  const executionText = useMemo(() => sourceExecutionText && returnClearanceValid
+    ? addReturnToWorkOrigin(sourceExecutionText, returnClearance) : sourceExecutionText,
+    [sourceExecutionText, returnClearance, returnClearanceValid]);
+  const authorizedDepth = program?.kind === "drill" || program?.kind === "cutout"
+    ? program.parameters?.depth : undefined;
   const report = useMemo(
     () =>
       executionText
@@ -264,12 +305,13 @@ export function MachineWorkspace({
             policy: "external",
             machine: profile,
             stock: manufacturing,
+            authorizedDepth,
             toolDiameter,
             safeZ: 0.5,
             arcTolerance: 0.02,
           })
         : null,
-    [executionText, profile, manufacturing, toolDiameter],
+    [executionText, profile, manufacturing, toolDiameter, authorizedDepth],
   );
 
   useEffect(() => {
@@ -374,10 +416,11 @@ export function MachineWorkspace({
       activeRunKeyRef.current = null;
       activeRunDryRef.current = false;
       markExecution(activeKey, dryRun ? "pending" : "completed");
+      if (!dryRun) setLastPhysicalProgramId(activeKey);
       setMessage(
         dryRun
           ? "Parcours à vide terminé et état Idle confirmé. L’opération réelle reste en attente."
-          : "Opération terminée et état Idle confirmé. Arrêtez la broche puis préparez le changement d’outil sans modifier XY.",
+          : "Opération terminée : broche arrêtée, outil relevé et retour XY0 effectué. Vous pouvez changer d’outil sans modifier XY.",
       );
     } else if (["Alarm", "Error"].includes(snapshot.state)) {
       activeRunKeyRef.current = null;
@@ -472,23 +515,26 @@ export function MachineWorkspace({
   ) => run(async () => {
     validateProbeSettings(probeSettings);
     if (
-      realMode &&
-      (toolChangeRequired ||
-        (program?.kind !== undefined && program.kind !== "isolation"))
+      realMode && !embedded &&
+      requiresFixedReference
     ) {
+      if (toolChangePending)
+        throw new Error("Terminer le changement d’outil avant le palpage Z");
       if (!fixedReferenceConfirmed)
         throw new Error("Confirmer la zone fixe non gravée avant le nouveau palpage Z");
       if (!plateStationary || !xyReferencePreserved)
         throw new Error("Confirmer que la plaque et l’origine XY n’ont pas bougé");
-      const distance = Math.hypot(
-        snapshot.wpos.x - referenceZone.x,
-        snapshot.wpos.y - referenceZone.y,
-      );
+      const position = await sessionRef.current!.readIdleWorkPosition();
+      const distance = Math.hypot(position.x - referenceZone.x, position.y - referenceZone.y);
       if (distance > referenceZone.radius)
         throw new Error(
           `Placez l’outil dans la zone de référence fixe (écart ${distance.toFixed(2)} mm > rayon ${referenceZone.radius.toFixed(2)} mm)`,
         );
     }
+    if (!await confirmCnc(attachProbeConfirmation(
+      count > 1 ? "mesurer la répétabilité" : "palper Z", probeSettings.mode, program?.toolName,
+    ))) return;
+    setPinsRemoved(false);
     const values: number[] = [];
     for (let index = 0; index < count; index++) {
       const results = await sessionRef.current!.probeZ({
@@ -503,6 +549,7 @@ export function MachineWorkspace({
     }
     setProbeMeasurements(values);
     setZReferenceToolId(program?.toolId ?? null);
+    if (compactDrilling && toolChangeRequired) setToolChangedConfirmed(true);
     if (
       autoLevel.map &&
       (!plateStationary ||
@@ -516,6 +563,7 @@ export function MachineWorkspace({
     setMessage(
       `${values.length} mesure(s) de palpage terminée(s). Z renouvelé pour ${program?.toolName ?? "l’outil"}, XY conservé. Retirer les pinces avant la broche.`,
     );
+    setPinsRemoved(await confirmCnc(removeProbeConfirmation));
   });
   const authorization = (dryRun: boolean, physicalOverride = false) => ({
     analysisPassed: !!report && report.errors.length === 0,
@@ -546,11 +594,13 @@ export function MachineWorkspace({
     confirmationAlreadyGiven = false,
   ) => run(async () => {
     if (!program || !executionText || !report) throw new Error("Programme absent");
+    if (!returnClearanceValid) throw new Error("Hauteur de retour invalide : choisir de 0,5 à 50 mm");
     if (program.blockedReason)
       throw new Error(`Opération non préparée : ${program.blockedReason}`);
     if (!["isolation", "drill", "cutout"].includes(program.kind ?? ""))
       throw new Error("Cette opération n’est pas autorisée en exécution réelle");
-    if (!manufacturing.stockConfigured) throw new Error("Déclarer la plaque brute et ses fixations avant l’exécution réelle");
+    if (program.kind !== "drill" && !manufacturing.stockConfigured)
+      throw new Error("Déclarer la plaque brute et ses fixations avant l’exécution réelle");
     if (
       program.kind === "isolation" &&
       autoLevelEnabled &&
@@ -574,8 +624,8 @@ export function MachineWorkspace({
       program.kind !== "isolation" &&
       zReferenceToolId !== program.toolId
     )
-      throw new Error("Effectuer un nouveau palpage Z avec l’outil sélectionné");
-    if (toolChangeRequired && (!toolChangePrepared || !toolChangedConfirmed))
+      throw new Error("Définir le zéro Z avec l’outil sélectionné, manuellement ou par palpage");
+    if (toolChangePending)
       throw new Error("Terminer et confirmer le changement manuel d’outil");
     if (
       program.kind === "drill" &&
@@ -591,12 +641,12 @@ export function MachineWorkspace({
     let text = executionText;
     if (dryRun) {
       text = createDryRunProgram(executionText, dryRunOffset, {
-        policy: "external", machine: profile, stock: manufacturing, toolDiameter, safeZ: .5, arcTolerance: .02,
+        policy: "external", machine: profile, stock: manufacturing, authorizedDepth, toolDiameter, safeZ: .5, arcTolerance: .02,
       }).gcode;
     } else {
       if (!spindleRotationAuthorized && !physicalOverride) throw new Error("Autorisation explicite de rotation de broche requise");
       text = addSpindleStabilization(executionText, spindleStabilization);
-      const prepared = analyzeGcodeProgram(text, { policy: "external", machine: profile, stock: manufacturing, toolDiameter, safeZ: .5, arcTolerance: .02 });
+      const prepared = analyzeGcodeProgram(text, { policy: "external", machine: profile, stock: manufacturing, authorizedDepth, toolDiameter, safeZ: .5, arcTolerance: .02 });
       if (prepared.errors.length) throw new Error(`Programme avec stabilisation refusé : ${prepared.errors[0].message}`);
     }
     const operationLabel =
@@ -610,7 +660,7 @@ export function MachineWorkspace({
     const label = dryRun
       ? `parcours à vide ${program.operationName ?? program.name}, broche arrêtée, Z +${dryRunOffset} mm`
       : `${operationLabel} avec rotation de broche`;
-    if (!confirmationAlreadyGiven && !window.confirm(`Confirmer le lancement : ${label}.\nLa coupure physique doit rester accessible.`)) return;
+    if (!confirmationAlreadyGiven && !await confirmCnc(launchConfirmation(label))) return;
     if (dryRun) await sessionRef.current!.stopSpindle();
     sessionRef.current!.load(text, authorization(dryRun, physicalOverride));
     activeRunKeyRef.current = programKey;
@@ -630,6 +680,12 @@ export function MachineWorkspace({
     run(async () => {
       if (!lastCompleted)
         throw new Error("Attendre la fin effective de l’opération précédente à Idle");
+      if (!await confirmCnc({
+        title: "Préparer le changement d’outil",
+        steps: ["Retirez la sonde et les pinces crocodiles, puis dégagez les câbles.",
+          "La CNC va arrêter la broche et dégager Z. Attendez la fin du mouvement et l’arrêt physique de la broche avant de toucher à l’outil."],
+        accept: "Sonde retirée — dégager Z",
+      })) return;
       await sessionRef.current!.prepareToolChange(toolChangeClearance);
       setToolChangePrepared(true);
       setToolChangedConfirmed(false);
@@ -638,25 +694,36 @@ export function MachineWorkspace({
       setMessage(
         "Broche arrêtée et Z dégagé. Déplacez manuellement l’outil si nécessaire, sans redéfinir XY, puis confirmez le changement.",
       );
+      if (await confirmCnc(toolMountedConfirmation(program?.toolName))) setToolChangedConfirmed(true);
     });
 
   const launchBlocker = (() => {
     if (!webSerialAvailable()) return "Utiliser un navigateur compatible Web Serial.";
-    if (!program || !report) return "Calculer les trajectoires.";
+    if (!program) return "Calculer les trajectoires.";
     if (program.blockedReason) return `Corriger l’opération : ${program.blockedReason}`;
-    if (report.errors.length) return "Corriger les erreurs du G-Code.";
-    if (
+    if (!report) return "Calculer les trajectoires.";
+    if (report.errors.length) {
+      const issue = report.errors[0];
+      return `G-Code, ligne ${issue.line} : ${issue.message}.`;
+    }
+    if (program.kind !== "drill" && (
       manufacturing.stockWidth <= 0 ||
       manufacturing.stockHeight <= 0 ||
       manufacturing.stockThickness <= 0
-    )
+    ))
       return "Renseigner les dimensions réelles de la plaque.";
-    if (!manufacturing.stockConfigured)
+    if (program.kind !== "drill" && !manufacturing.stockConfigured)
       return "Confirmer les dimensions de la plaque.";
     if (!snapshot.connected) return "Connecter la CNC.";
+    if (snapshot.stoppingManufacturing) return "Attendre la fin de l’arrêt CNC.";
     if (!snapshot.realMotionArmed || !snapshot.positionConfirmed)
-      return "Préparer la CNC après connexion.";
+      return snapshot.state === "Idle" && !snapshot.programNeedsStop
+        ? "Utiliser « Préparer la CNC »."
+        : "Vérifier l’état de la CNC.";
     if (!xyReferencePreserved) return "Définir le zéro XY.";
+    if (toolChangePending) return compactDrilling
+      ? `Monter ${program.toolName ?? "le foret sélectionné"}, puis définir le zéro Z.`
+      : "Terminer le changement d’outil.";
     if (
       program.kind === "isolation" &&
       autoLevelEnabled &&
@@ -667,9 +734,9 @@ export function MachineWorkspace({
       (!autoLevelEnabled || program.kind !== "isolation") &&
       zReferenceToolId !== program.toolId
     )
-      return "Effectuer le palpage Z.";
-    if (toolChangeRequired && (!toolChangePrepared || !toolChangedConfirmed))
-      return "Terminer le changement d’outil.";
+      return compactDrilling
+        ? `Monter ${program.toolName ?? "le foret sélectionné"}, puis définir le zéro Z.`
+        : "Définir le zéro Z.";
     if (
       program.kind === "drill" &&
       program.toolKind === "endmill" &&
@@ -680,28 +747,41 @@ export function MachineWorkspace({
     return null;
   })();
 
+  const prepareCompact = async (controller: GrblSession) => {
+    await controller.waitForControllerReady();
+    const result = await controller.runReadOnlyDiagnostic(4000);
+    setDiagnostic(result);
+    if (!result.raw["?"]?.some((line) => /^<Idle[|>]/.test(line))) {
+      setMessage("GRBL doit être à l’arrêt (Idle) pour autoriser les déplacements.");
+      return;
+    }
+    if (
+      !window.confirm(
+        "CNC connectée et diagnostic GRBL terminé. Confirmer que la zone est dégagée avant d’autoriser les déplacements.",
+      )
+    )
+      return;
+    controller.armRealMotion(true);
+    setMessage("CNC prête. Définissez maintenant l’origine XY.");
+  };
+
   const connectCompact = () =>
     run(async () => {
-      if (snapshot.connected) {
-        await sessionRef.current!.disconnect();
+      const controller = sessionRef.current!;
+      if (controller.snapshot().connected) {
+        await controller.disconnect();
         return;
       }
-      await sessionRef.current!.connect();
-      await sessionRef.current!.waitForControllerReady();
-      const result = await sessionRef.current!.runReadOnlyDiagnostic(4000);
-      setDiagnostic(result);
-      if (
-        !window.confirm(
-          "CNC connectée et diagnostic GRBL terminé. Confirmer que la zone est dégagée avant d’autoriser les déplacements.",
-        )
-      )
-        return;
-      sessionRef.current!.armRealMotion(true);
-      setMessage("CNC prête. Définissez maintenant l’origine XY.");
+      await controller.connect();
+      await prepareCompact(controller);
     });
 
   const setCompactZero = (axes: ("X" | "Y" | "Z")[]) =>
     run(async () => {
+      if (axes.includes("Z") && toolChangePending && !compactDrilling)
+        throw new Error("Confirmer l’outil monté avant de définir son zéro Z");
+      if (axes.includes("Z") && compactDrilling && toolChangePending &&
+          !await confirmCnc(toolMountedConfirmation(program?.toolName, true))) return;
       await sessionRef.current!.setWorkZero(axes);
       if (axes.includes("X") || axes.includes("Y")) {
         setZeroedAxes((current) => {
@@ -715,23 +795,74 @@ export function MachineWorkspace({
         setPlateStationary(true);
         invalidatePhysicalMap("Origine XY redéfinie");
       }
-      if (axes.includes("Z")) setZReferenceToolId(program?.toolId ?? null);
+      if (axes.includes("Z")) {
+        setZReferenceToolId(program?.toolId ?? null);
+        if (compactDrilling && toolChangeRequired) setToolChangedConfirmed(true);
+        if (autoLevel.map && !autoLevel.map.invalidatedReason)
+          invalidatePhysicalMap("Zéro Z redéfini manuellement");
+        setMessage("Zéro Z enregistré.");
+      }
     });
 
-  const launchCompact = (dryRun: boolean) => {
+  const restoreCompactXY = () => run(async () => {
+    const input = window.prompt(
+      "Confirmez que la broche est à l’arrêt et que la pointe est à la verticale d’un point connu. " +
+      "Saisissez les coordonnées X et Y précédentes de ce point, en mm, séparées par un espace. " +
+      "Cette action ne déplace aucun axe.",
+    );
+    if (input === null) return;
+    const values = input.trim().split(/\s+/);
+    if (values.length !== 2 || values.some((value) => !/^[+-]?\d+(?:[.,]\d{1,3})?$/.test(value)))
+      throw new Error("Saisir deux coordonnées en mm séparées par un espace.");
+    const [x, y] = values.map((value) => Number(value.replace(",", ".")));
+    await sessionRef.current!.setKnownWorkXY(x, y);
+    setZeroedAxes({ x: true, y: true });
+    setXyReferencePreserved(true);
+    setPlateStationary(true);
+    invalidatePhysicalMap("Repère XY recalé");
+    setMessage(`Repère rétabli à X ${x.toFixed(3)} et Y ${y.toFixed(3)} mm, sans mouvement. Z inchangé.`);
+  });
+
+  const launchCompact = async (dryRun: boolean) => {
     if (launchBlocker) {
       setMessage(launchBlocker);
       return;
     }
     const action = dryRun ? "le parcours à vide" : "l’usinage réel";
-    if (
-      !window.confirm(
-        `Lancer ${action} ?\n\nConfirmez : plaque fixée, outil serré, pinces de palpage retirées, zone dégagée et coupure physique accessible.`,
-      )
-    )
-      return;
+    if (!await confirmCnc(launchConfirmation(action))) return;
     void startRealProgram(dryRun, true, true);
   };
+
+  const stopCompact = () => run(async () => {
+    const controller = sessionRef.current!;
+    const current = controller.snapshot();
+    const activeKey = activeRunKeyRef.current;
+    if (current.probeNeedsStop) {
+      setMessage("Arrêt du palpage et vérification du repère…");
+      const restored = await controller.cancelHeightMapping();
+      setMessage(restored
+        ? "Palpage arrêté. Repère conservé et vérifié ; déplacements et retour XY0 disponibles."
+        : "Palpage arrêté. Le contrôleur n’a pas permis de confirmer le repère.");
+      return;
+    }
+    if (!current.programNeedsStop) {
+      if (current.state === "Idle") {
+        await controller.stopSpindle();
+        setMessage("Broche commandée à l’arrêt.");
+      }
+      else await controller.interrupt();
+      return;
+    }
+    const dryRun = activeRunDryRef.current;
+    activeRunKeyRef.current = null;
+    activeRunDryRef.current = false;
+    if (activeKey) markExecution(activeKey, dryRun ? "pending" : "interrupted");
+    setMessage("Arrêt de la CNC en cours…");
+    const restored = await controller.stopManufacturing();
+    setMessage(restored
+      ? "Programme arrêté, broche commandée à l’arrêt. Retour XY0 disponible dans Déplacements. « Lancer » repart du début dans cet onglet."
+      : "Programme arrêté, broche commandée à l’arrêt. Repère non confirmé. Utilise « Préparer la CNC » pour retrouver les commandes dans cet onglet.");
+  });
 
   const runPerimeterCheck = () =>
     run(async () => {
@@ -772,11 +903,8 @@ export function MachineWorkspace({
     if (
       realMode &&
       physicalReferenceSeen.current &&
-      (!snapshot.connected ||
-        !snapshot.positionConfirmed ||
-        ["Alarm", "Error", "Interrupted", "Disconnected"].includes(
-          snapshot.state,
-        ))
+      (!snapshot.stoppingManufacturing || !snapshot.connected) &&
+      (!snapshot.connected || !snapshot.positionConfirmed)
     ) {
       setXyReferencePreserved(false);
       setZReferenceToolId(null);
@@ -790,6 +918,7 @@ export function MachineWorkspace({
     snapshot.connected,
     snapshot.positionConfirmed,
     snapshot.state,
+    snapshot.stoppingManufacturing,
   ]);
 
   if (embedded) {
@@ -801,7 +930,7 @@ export function MachineWorkspace({
             ? "Mesuré · compensation à générer"
             : "Non effectué",
       operationLabel =
-        program?.kind === "drill"
+        !program ? "OPÉRATION NON PRÉPARÉE" : program.kind === "drill"
           ? "PERÇAGE"
           : program?.kind === "cutout"
             ? "DÉCOUPE"
@@ -811,18 +940,34 @@ export function MachineWorkspace({
         (program?.estimatedSeconds ?? 0) - elapsedSeconds,
       );
     return (
-      <section className="integrated-cnc" aria-label="Pilotage CNC intégré">
+      <section className={`integrated-cnc${cncCollapsed ? " cnc-collapsed" : ""}`} aria-label="Pilotage CNC intégré">
+        {cncDialog}
         <header className="integrated-cnc-header">
           <div>
             <span className={`cnc-dot ${snapshot.connected ? "connected" : ""}`} />
             <strong>CNC {snapshot.connected ? snapshot.state : "déconnectée"}</strong>
             <small>{snapshot.firmware ?? "GRBL non identifié"}</small>
+            {cncCollapsed && snapshot.connected && snapshot.total > 0 && (
+              <small>{snapshot.completed}/{snapshot.total} lignes acceptées</small>
+            )}
           </div>
           <div className="integrated-cnc-header-actions">
+            {cncCollapsed && snapshot.connected && (snapshot.programNeedsStop || snapshot.probeNeedsStop || snapshot.state === "Run" || snapshot.state === "Hold") && (
+              <button className="danger-action" disabled={snapshot.stoppingManufacturing} onClick={() => void stopCompact()}>Arrêter</button>
+            )}
+            {snapshot.connected && snapshot.state === "Idle" && !snapshot.realMotionArmed &&
+              !snapshot.programNeedsStop && !snapshot.stoppingManufacturing && (
+                <button disabled={snapshot.commandInFlight} onClick={() => void run(() => prepareCompact(sessionRef.current!))}>
+                  Préparer la CNC
+                </button>
+              )}
             <button onClick={() => void connectCompact()} disabled={snapshot.commandInFlight || (!snapshot.connected && !webSerialAvailable())}>
               {snapshot.connected ? "Déconnecter" : "Connecter la CNC"}
             </button>
-            <button onClick={onClose} aria-label="Replier le panneau CNC">Replier</button>
+            <button aria-expanded={!cncCollapsed} onClick={() => setCncCollapsed((value) => !value)}
+              aria-label={cncCollapsed ? "Déplier le panneau CNC" : "Replier le panneau CNC"}>
+              {cncCollapsed ? "Déplier" : "Replier"}
+            </button>
           </div>
         </header>
 
@@ -852,23 +997,73 @@ export function MachineWorkspace({
               <button disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||snapshot.commandInFlight} onClick={()=>void setCompactZero(["X"])}>Zéro X</button>
               <button disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||snapshot.commandInFlight} onClick={()=>void setCompactZero(["Y"])}>Zéro Y</button>
               <button disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||snapshot.commandInFlight} onClick={()=>void setCompactZero(["X","Y"])}>Zéro XY</button>
-              <button disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||snapshot.commandInFlight} onClick={()=>void setCompactZero(["Z"])}>Zéro Z</button>
+              <button disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||snapshot.commandInFlight||(toolChangePending&&!compactDrilling)} onClick={()=>void setCompactZero(["Z"])}>Zéro Z</button>
             </div>
+            <div className="cnc-zero-buttons">
+              <button
+                disabled={!snapshot.realMotionArmed || !snapshot.positionConfirmed || !snapshot.workXYReady || !xyReferencePreserved ||
+                  snapshot.state !== "Idle" || snapshot.commandInFlight || snapshot.programNeedsStop}
+                onClick={() => void run(async () => {
+                  const clearance = snapshot.workOriginReady ? returnClearance : "current";
+                  const message = clearance === "current"
+                    ? "Retour XY0 à la hauteur actuelle. Confirmez que la broche est arrêtée et que tout le trajet XY est dégagé."
+                    : `Retour à XY0, broche arrêtée. Vérifie que le trajet est libre à Z ${clearance} mm.`;
+                  if (!window.confirm(message)) return;
+                  await sessionRef.current!.returnToWorkOrigin(clearance);
+                  setMessage("Retour XY0 terminé, origines conservées.");
+                })}
+              >
+                Retour XY0
+              </button>
+              {snapshot.workOriginReady
+                ? <label>Z de retour (mm)
+                    <input type="number" min="0.5" max="50" step="0.5" value={returnClearance}
+                      onChange={(event) => setReturnClearance(event.target.valueAsNumber)} />
+                  </label>
+                : snapshot.workXYReady && <small>À la hauteur actuelle</small>}
+
+            </div>
+            {snapshot.connected && !xyReferencePreserved && (
+              <button disabled={!snapshot.realMotionArmed || snapshot.state !== "Idle" || snapshot.commandInFlight || snapshot.programNeedsStop}
+                onClick={() => void restoreCompactXY()}>
+                Recaler XY sur un point connu
+              </button>
+            )}
+            {snapshot.state === "Hold" && <small>Retour XY0 indisponible pendant la pause du programme.</small>}
           </section>
 
           <section className="cnc-preparation" aria-label="Préparation CNC">
             <h3>Préparation</h3>
+            {toolChangePending && <fieldset className="compact-tool-prep">
+              <legend>Changement d’outil</legend>
+              <label>Dégagement Z en mm
+                <input type="number" min="1" max="50" step=".5" value={toolChangeClearance}
+                  onChange={(event) => setToolChangeClearance(event.target.valueAsNumber)} />
+              </label>
+              <button disabled={!snapshot.realMotionArmed || snapshot.state !== "Idle" || snapshot.commandInFlight}
+                onClick={() => void prepareToolChange()}>Préparer le changement d’outil</button>
+              {!compactDrilling && <label><input type="checkbox" checked={toolChangedConfirmed} disabled={!toolChangePrepared}
+                onChange={(event) => {
+                  setToolChangedConfirmed(event.target.checked);
+                  setZReferenceToolId(null);
+                }} /> Nouvel outil monté et serré, XY conservé</label>}
+            </fieldset>}
             <label>Palpage Z
               <select aria-label="Mode de palpage intégré" value={probeSettings.mode} onChange={(event)=>setProbeSettings(current=>({...current,mode:event.target.value as ProbeSettings["mode"],plateThickness:event.target.value==="direct-copper"?0:profile.probePlateThickness??0.8}))}>
                 <option value="direct-copper">Cuivre direct</option>
                 <option value="plate">Plaque 0,80 mm</option>
               </select>
             </label>
-            <button disabled={!snapshot.realMotionArmed||snapshot.commandInFlight} onClick={()=>void runProbe(1,{spindleStopped:true,directCopper:true})}>Palper Z</button>
-            <span className="auto-level-status">Auto-Level {autoLevelEnabled?"utilisé pour la gravure":"désactivé"}</span>
-            <button className={autoLevelState==="Terminé"?"ready":""} disabled={!snapshot.realMotionArmed} onClick={()=>setAutoLevelOpen(value=>!value)}>Auto-Level · {autoLevelState}</button>
+            <button disabled={!snapshot.realMotionArmed || snapshot.state !== "Idle" || snapshot.commandInFlight ||
+              (toolChangePending && !compactDrilling) || !program?.toolId}
+              onClick={()=>void runProbe(1,{spindleStopped:true,directCopper:true})}>Palper Z</button>
+            {program?.kind === "isolation" && <>
+              <label><input type="checkbox" aria-label="Utiliser la compensation Auto-Level" checked={autoLevelEnabled} disabled={snapshot.commandInFlight || snapshot.state === "Run"} onChange={(event) => setAutoLevelEnabled(event.target.checked)} /> Utiliser la compensation Auto-Level (facultatif)</label>
+              <button className={autoLevelState==="Terminé"?"ready":""} disabled={!snapshot.realMotionArmed || toolChangePending}
+                onClick={()=>{setAutoLevelEnabled(true);setAutoLevelOpen(value=>!value)}}>Auto-Level · {autoLevelState}</button>
+            </>}
             <button disabled={!snapshot.connected||snapshot.state!=="Idle"} onClick={()=>void run(()=>sessionRef.current!.stopSpindle())}>Arrêter la broche</button>
-            {(!manufacturing.stockConfigured||manufacturing.stockWidth<=0||manufacturing.stockHeight<=0||manufacturing.stockThickness<=0)&&<div className="stock-confirmation">
+            {program && program.kind !== "drill" && (!manufacturing.stockConfigured||manufacturing.stockWidth<=0||manufacturing.stockHeight<=0||manufacturing.stockThickness<=0)&&<div className="stock-confirmation">
               {manufacturing.stockWidth>0&&manufacturing.stockHeight>0&&manufacturing.stockThickness>0?<>
                 <strong>Plaque {manufacturing.stockWidth} × {manufacturing.stockHeight} × {manufacturing.stockThickness} mm</strong>
                 <span>Confirmez les dimensions physiques avant les mouvements.</span>
@@ -883,11 +1078,13 @@ export function MachineWorkspace({
             </div>}
           </section>
 
-          <section className="cnc-run" aria-label="Lancement de la fabrication">
+          <section ref={launchSectionRef} tabIndex={-1} className="cnc-run" aria-label="Lancement de la fabrication">
             <div className="cnc-operation-summary">
               <span>{operationLabel}</span>
               <strong>{program?.operationName ?? "Aucune opération préparée"}</strong>
               <small>{program?.toolName ?? "Choisir un outil"}{program?.toolReference?` · ${program.toolReference}`:""}</small>
+              {program?.kind === "drill" && report && report.minZ < 0 && <small>Profondeur programmée : {(-report.minZ).toLocaleString("fr-FR")} mm sous Z0</small>}
+              {program?.kind==="isolation" && executionVariant==="compensated" && compensatedRecord && !autoLevel.map?.invalidatedReason && <small>Programme sélectionné · G-Code compensé Auto-Level</small>}
             </div>
             {program?.kind==="drill"&&program.toolKind==="endmill"&&<label className="experimental-confirmation"><input type="checkbox" checked={experimentalToolConfirmed} onChange={(event)=>setExperimentalToolConfirmed(event.target.checked)}/> Utilisation expérimentale de cette fraise confirmée</label>}
             {snapshot.total>0&&<div className="compact-progress">
@@ -895,20 +1092,27 @@ export function MachineWorkspace({
               <span>{Math.round(snapshot.progress*100)} % · écoulé {Math.round(elapsedSeconds)} s · restant estimé {Math.round(remaining)} s</span>
               <span>Broche : {active?.spindle ?? (snapshot.state==="Run"?"programme":"arrêtée")}</span>
             </div>}
-            <button className="launch-primary" disabled={!!launchBlocker||snapshot.state!=="Idle"} onClick={()=>launchCompact(false)}>LANCER {operationLabel === "GRAVURE" ? "LA GRAVURE" : operationLabel === "PERÇAGE" ? "LE PERÇAGE" : "LA DÉCOUPE"}</button>
-            {launchBlocker&&<p className="launch-blocker">À faire : {launchBlocker}</p>}
+            <button className="launch-primary" disabled={!!launchBlocker||snapshot.state!=="Idle"||snapshot.commandInFlight} onClick={()=>launchCompact(false)}>{!program ? "Aucune opération sélectionnée" : `LANCER ${operationLabel === "GRAVURE" ? "LA GRAVURE" : operationLabel === "PERÇAGE" ? "LE PERÇAGE" : "LA DÉCOUPE"}`}</button>
+            {launchBlocker ? <p className="launch-blocker">À faire : {launchBlocker}</p> : snapshot.state!=="Idle" && <p className="launch-blocker">État CNC : {snapshot.state} · lancement disponible à l’arrêt.</p>}
+            {nextDrilling?.operationId && onSelectOperation && snapshot.state === "Idle" && <button
+              onClick={() => onSelectOperation(nextDrilling.operationId!)}>
+              Perçage suivant · Ø{nextDrilling.targetDiameter?.toLocaleString("fr-FR")} mm
+            </button>}
             <div className="compact-run-actions">
               <button disabled={!report||!snapshot.realMotionArmed||!xyReferencePreserved||snapshot.state!=="Idle"} onClick={()=>void runPerimeterCheck()}>Vérifier le périmètre</button>
-              <button disabled={!!launchBlocker||snapshot.state!=="Idle"} onClick={()=>launchCompact(true)}>Parcours à vide complet</button>
+              <button disabled={!!launchBlocker||snapshot.state!=="Idle"||snapshot.commandInFlight} onClick={()=>launchCompact(true)}>Parcours à vide complet</button>
               <button disabled={snapshot.state!=="Run"} onClick={()=>void run(()=>sessionRef.current!.pause())}>Pause</button>
               <button disabled={snapshot.state!=="Hold"||snapshot.requiresReload} onClick={()=>void run(()=>sessionRef.current!.resume())}>Reprendre</button>
-              <button className="danger-action" disabled={!snapshot.connected} onClick={()=>void run(()=>sessionRef.current!.interrupt())}>Arrêter</button>
+              <button className="danger-action" disabled={!snapshot.connected || snapshot.stoppingManufacturing} onClick={()=>void stopCompact()}>Arrêter</button>
             </div>
           </section>
         </div>
 
         {message&&<p className="integrated-message" role="alert">{message}</p>}
-        {autoLevelOpen&&session&&<AutoLevelPanel session={session} snapshot={snapshot} program={program} manufacturing={manufacturing} autoLevel={autoLevel} referenceFingerprint={referenceFingerprint} onChange={onAutoLevelChange} onProbeMarginChange={onProbeMarginChange} onResetPlacement={onResetPlacement} onMessage={setMessage}/>}
+        {autoLevelOpen&&session&&program?.kind==="isolation"&&!toolChangePending&&<AutoLevelPanel session={session} snapshot={snapshot} zReferenceReady={zReferenceReady} program={program} manufacturing={manufacturing} autoLevel={autoLevel} referenceFingerprint={referenceFingerprint} onChange={onAutoLevelChange} onProbeMarginChange={onProbeMarginChange} onResetPlacement={onResetPlacement} onMessage={setMessage} returnAfterMapping onShowLaunch={()=>{
+          launchSectionRef.current?.scrollIntoView({ block: "center" });
+          launchSectionRef.current?.focus({ preventScroll: true });
+        }}/>}
         <details className="technical-panel" open={technicalOpen} onToggle={(event)=>setTechnicalOpen(event.currentTarget.open)}>
           <summary>Informations techniques</summary>
           <p>Programme : {program?.name??"—"} · analyse {report?.errors.length??0} erreur(s) · {report?.warnings.length??0} avertissement(s)</p>
@@ -921,6 +1125,7 @@ export function MachineWorkspace({
 
   return (
     <section className="machine-workspace">
+      {cncDialog}
       <header className="machine-header">
         <div>
           <span className={realMode ? "real-machine-badge" : "virtual-machine-badge"}>{realMode ? "MACHINE RÉELLE · FABRICATION PCB COMPLÈTE" : "MACHINE VIRTUELLE"}</span>
@@ -1011,7 +1216,7 @@ export function MachineWorkspace({
           <div className="controller-actions">
             <button onClick={() => void run(() => sessionRef.current!.connect())} disabled={snapshot.connected || (realMode&&!webSerialAvailable())}>{realMode ? "Connecter USB" : "Connecter le simulateur"}</button>
             <button onClick={() => void run(() => sessionRef.current!.disconnect())} disabled={!snapshot.connected}>Déconnecter</button>
-            {!realMode && <button onClick={() => void run(async()=>{if(!program||!report||report.errors.length)throw new Error("Programme absent ou bloqué");sessionRef.current!.load(program.text);await sessionRef.current!.start()})} disabled={!snapshot.connected || !report || !!report.errors.length}>Exécuter virtuellement</button>}
+            {!realMode && <button onClick={() => void run(async()=>{if(!program||!report||report.errors.length)throw new Error("Programme absent ou bloqué");sessionRef.current!.load(executionText!);await sessionRef.current!.start()})} disabled={!snapshot.connected || !report || !!report.errors.length}>Exécuter virtuellement</button>}
             <button onClick={() => void run(() => sessionRef.current!.pause())} disabled={snapshot.state!=="Run"}>Pause logicielle !</button>
             <button onClick={() => void run(() => sessionRef.current!.resume())} disabled={snapshot.state!=="Hold"||snapshot.requiresReload}>Reprise ~</button>
             <button onClick={() => void run(() => sessionRef.current!.interrupt())} disabled={!snapshot.connected}>Interrompre logiciellement</button>
@@ -1054,15 +1259,15 @@ export function MachineWorkspace({
               <button disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||!lastCompleted} onClick={()=>void prepareToolChange()}>Préparer le changement d’outil</button>
               <label><input type="checkbox" checked={toolChangedConfirmed} disabled={!toolChangePrepared} onChange={event=>setToolChangedConfirmed(event.target.checked)}/> Nouvel outil monté et pince serrée, sans redéfinir XY</label>
             </div>}
-            <p className={zReferenceToolId===program?.toolId?"safe":"warning"}>{zReferenceToolId===program?.toolId?"Référence Z confirmée pour cet outil":"Nouveau palpage Z requis avec cet outil"}</p>
+            <p className={zReferenceReady?"safe":"warning"}>{zReferenceReady?"Référence Z confirmée pour cet outil":"Définir le zéro Z pour cet outil, manuellement ou par palpage"}</p>
             {program?.kind==="drill"&&program.toolKind==="endmill"&&<label className="experimental-confirmation"><input type="checkbox" checked={experimentalToolConfirmed} onChange={event=>setExperimentalToolConfirmed(event.target.checked)}/> J’autorise expérimentalement cette fraise coupe au centre pour les trous de diamètre exactement compatible ; ce n’est pas un foret PCB</label>}
             {program?.kind==="cutout"&&program.cutSide==="outer"&&<p className={outerCutReady?"safe":"danger"}>{outerCutReady?"Les opérations précédentes sont terminées : découpe extérieure déverrouillée.":"Découpe extérieure bloquée jusqu’à la fin de toutes les opérations précédentes."}</p>}
             <label>Consigne broche S<input aria-label="Consigne broche" type="number" min="1" max="100000" value={spindleRpm} onChange={event=>setSpindleRpm(event.target.valueAsNumber)}/></label>
             <label>Stabilisation avant usinage<input aria-label="Stabilisation broche" type="number" min="0" max="30" step=".5" value={spindleStabilization} onChange={event=>setSpindleStabilization(event.target.valueAsNumber)}/><span>s</span></label>
-            <div className="spindle-actions"><button disabled={!snapshot.realMotionArmed||!pinsRemoved||!physicalStopReady||snapshot.state!=="Idle"} onClick={()=>void run(()=>sessionRef.current!.startSpindle(spindleRpm,pinsRemoved,physicalStopReady))}>Démarrer la broche M3</button><button disabled={!snapshot.connected||snapshot.state!=="Idle"} onClick={()=>void run(()=>sessionRef.current!.stopSpindle())}>Arrêter la broche M5</button></div>
+            <div className="spindle-actions"><button disabled={!snapshot.realMotionArmed||!pinsRemoved||!physicalStopReady||snapshot.state!=="Idle"} onClick={()=>void run(async()=>{if(await confirmCnc(launchConfirmation("la broche")))await sessionRef.current!.startSpindle(spindleRpm,pinsRemoved,physicalStopReady)})}>Démarrer la broche M3</button><button disabled={!snapshot.connected||snapshot.state!=="Idle"} onClick={()=>void run(()=>sessionRef.current!.stopSpindle())}>Arrêter la broche M5</button></div>
             <label>Dégagement parcours à vide<input aria-label="Dégagement parcours à vide" type="number" min=".5" max="20" step=".5" value={dryRunOffset} onChange={event=>setDryRunOffset(event.target.valueAsNumber)}/></label>
-            <button disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||!report||!!report.errors.length||!!program?.blockedReason||!plateStationary||!xyReferencePreserved||!pinsRemoved||!physicalStopReady||(program?.kind==="isolation"&&!compensatedRecord)||(program?.kind!=="isolation"&&zReferenceToolId!==program?.toolId)||(toolChangeRequired&&(!toolChangePrepared||!toolChangedConfirmed))||(program?.kind==="drill"&&program.toolKind==="endmill"&&!experimentalToolConfirmed)||!outerCutReady} onClick={()=>void startRealProgram(true)}>Lancer le parcours à vide</button>
-            <button className="danger-action" disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||!report||!!report.errors.length||!!program?.blockedReason||!plateStationary||!xyReferencePreserved||!pinsRemoved||!physicalStopReady||!spindleRotationAuthorized||(program?.kind==="isolation"&&!compensatedRecord)||(program?.kind!=="isolation"&&zReferenceToolId!==program?.toolId)||(toolChangeRequired&&(!toolChangePrepared||!toolChangedConfirmed))||(program?.kind==="drill"&&program.toolKind==="endmill"&&!experimentalToolConfirmed)||!outerCutReady} onClick={()=>void startRealProgram(false)}>Lancer {program?.kind==="drill"?"le perçage":program?.kind==="cutout"?program.cutSide==="outer"?"la découpe extérieure":"la découpe intérieure":"la gravure"} réelle</button>
+            <button disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||!report||!!report.errors.length||!!program?.blockedReason||!plateStationary||!xyReferencePreserved||!pinsRemoved||!physicalStopReady||(program?.kind==="isolation"&&autoLevelEnabled&&!compensatedRecord)||((program?.kind!=="isolation"||!autoLevelEnabled)&&zReferenceToolId!==program?.toolId)||(toolChangeRequired&&(!toolChangePrepared||!toolChangedConfirmed))||(program?.kind==="drill"&&program.toolKind==="endmill"&&!experimentalToolConfirmed)||!outerCutReady} onClick={()=>void startRealProgram(true)}>Lancer le parcours à vide</button>
+            <button className="danger-action" disabled={!snapshot.realMotionArmed||snapshot.state!=="Idle"||!report||!!report.errors.length||!!program?.blockedReason||!plateStationary||!xyReferencePreserved||!pinsRemoved||!physicalStopReady||!spindleRotationAuthorized||(program?.kind==="isolation"&&autoLevelEnabled&&!compensatedRecord)||((program?.kind!=="isolation"||!autoLevelEnabled)&&zReferenceToolId!==program?.toolId)||(toolChangeRequired&&(!toolChangePrepared||!toolChangedConfirmed))||(program?.kind==="drill"&&program.toolKind==="endmill"&&!experimentalToolConfirmed)||!outerCutReady} onClick={()=>void startRealProgram(false)}>Lancer {program?.kind==="drill"?"le perçage":program?.kind==="cutout"?program.cutSide==="outer"?"la découpe extérieure":"la découpe intérieure":"la gravure"} réelle</button>
             <button disabled={selected>=programs.length-1||executionStates[programKey]!=="completed"} onClick={()=>setSelected(index=>Math.min(programs.length-1,index+1))}>Passer à l’opération suivante</button>
             <p className="emergency-warning">La pause conserve généralement la broche en rotation. Une interruption logicielle n’est pas un arrêt d’urgence.</p>
           </section>}
@@ -1078,10 +1283,10 @@ export function MachineWorkspace({
             <label>Vitesse de jog<input aria-label="Vitesse de déplacement" type="number" min="1" max="10000" value={jogFeed} onChange={(event)=>setJogFeed(event.target.valueAsNumber)} /></label>
             {(["X","Y","Z"] as const).map(axis=><div key={axis}><span>{axis}</span><button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)} onClick={()=>void run(()=>sessionRef.current!.jog(axis,-jogStep,jogFeed))}>−{jogStep}</button><button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)} onClick={()=>void run(()=>sessionRef.current!.jog(axis,jogStep,jogFeed))}>+{jogStep}</button></div>)}
             <button disabled={!snapshot.connected} onClick={()=>void run(()=>sessionRef.current!.cancelJog())}>Annuler le jog</button>
-            <div className="zero-actions">{(["X","Y","Z"] as const).map(axis=><button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)} key={axis} onClick={()=>void run(async()=>{await sessionRef.current!.setWorkZero([axis]);invalidatePhysicalMap(`Origine ${axis} redéfinie`)})}>Zéro {axis}</button>)}<button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)} onClick={()=>void run(async()=>{await sessionRef.current!.setWorkZero(["X","Y"]);invalidatePhysicalMap("Origines XY redéfinies")})}>Zéro XY</button></div>
+            <div className="zero-actions">{(["X","Y","Z"] as const).map(axis=><button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)||(axis==="Z"&&toolChangePending)} key={axis} onClick={()=>void setCompactZero([axis])}>Zéro {axis}</button>)}<button disabled={snapshot.commandInFlight||(realMode&&!snapshot.realMotionArmed)} onClick={()=>void setCompactZero(["X","Y"])}>Zéro XY</button></div>
             {!realMode&&<button onClick={()=>void run(async()=>sessionRef.current!.confirmPosition())}>Confirmer position et espace virtuels</button>}
             <label>Dégagement retour origine<input aria-label="Dégagement retour origine" type="number" min="0.1" max="100" value={returnClearance} onChange={(event)=>setReturnClearance(event.target.valueAsNumber)} /></label>
-            <button disabled={realMode} onClick={()=>void run(()=>sessionRef.current!.returnToWorkOrigin(returnClearance))}>{realMode?"Retour automatique désactivé":"Retour XY0 après dégagement Z"}</button>
+            <button disabled={realMode} onClick={()=>void run(()=>sessionRef.current!.returnToWorkOrigin(returnClearance))}>{realMode?"Retour XY0 automatique en fin de travail":"Retour XY0 après dégagement Z"}</button>
           </div>
           <h3>Profil machine</h3>
           <select aria-label="Profil machine" value={profile.id} onChange={(event)=>{const value=profiles.find(item=>item.id===event.target.value);if(value)setProfile(value)}}>{profiles.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>
@@ -1129,6 +1334,7 @@ export function MachineWorkspace({
       <AutoLevelPanel
         session={session}
         snapshot={snapshot}
+        zReferenceReady={zReferenceReady}
         program={program}
         manufacturing={manufacturing}
         autoLevel={autoLevel}

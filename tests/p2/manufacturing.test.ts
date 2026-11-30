@@ -79,7 +79,7 @@ function add(
 }
 
 describe("P2 coupon KiCad et transformations", () => {
-  it("décale le repère CNC de la marge sans déplacer les coordonnées source", () => {
+  it("réserve la marge sans décaler le repère CNC ni les coordonnées source", () => {
     const project = coupon();
     project.manufacturing.stockWidth = 100;
     project.manufacturing.stockHeight = 70;
@@ -89,15 +89,15 @@ describe("P2 coupon KiCad et transformations", () => {
     const operation = add(project, "isolation", "top");
     const result = calculateWorkshop(project, operation.id);
 
-    expect(workOrigin(project.manufacturing)).toEqual({ x: 3, y: 3 });
+    expect(workOrigin(project.manufacturing)).toEqual({ x: 0, y: 0 });
     expect(usefulWorkArea(project.manufacturing)).toEqual({
-      minX: 0,
-      minY: 0,
-      maxX: 94,
-      maxY: 64,
+      minX: 3,
+      minY: 3,
+      maxX: 97,
+      maxY: 67,
     });
-    expect(result.cam.board.bounds.minX).toBeCloseTo(source.bounds.minX - 3, 6);
-    expect(result.cam.board.bounds.minY).toBeCloseTo(source.bounds.minY - 3, 6);
+    expect(result.cam.board.bounds.minX).toBeCloseTo(source.bounds.minX, 6);
+    expect(result.cam.board.bounds.minY).toBeCloseTo(source.bounds.minY, 6);
     expect(parseLayer(layer).bounds).toEqual(source.bounds);
   });
 
@@ -151,6 +151,7 @@ describe("P2 coupon KiCad et transformations", () => {
     );
     expect(bottom.text).toBe(before);
     expect(result.geometryReport.join(" ")).toMatch(/gauche\/droite/);
+    // The stock is larger than the design; its virtual openings are not clamps.
     expect(result.cam.exportAllowed).toBe(true);
   });
 
@@ -226,17 +227,19 @@ describe("P2 coupon KiCad et transformations", () => {
 });
 
 describe("P2 perçage, découpe et lot d’usinage", () => {
-  it("prépare la chaîne commune PTH, NPTH, découpe intérieure puis extérieure", () => {
+  it("prépare uniquement la gravure et les perçages, même avec Edge.Cuts", () => {
     const project = coupon(),
       imported = importLayers(project.layers);
+    const legacyCut = add(project, "cutout", "outline");
     project.operations = prepareManufacturingChain(project, imported.geometry);
     const labels = project.operations.map((operation) => operation.name);
     expect(labels[0]).toMatch(/Isolation/);
     expect(labels.filter((label) => /Perçage PTH/.test(label))).toHaveLength(3);
     expect(labels.filter((label) => /Perçage NPTH/.test(label))).toHaveLength(1);
-    expect(labels.at(-2)).toMatch(/Découpe intérieure/);
-    expect(labels.at(-1)).toMatch(/Découpe extérieure.*dernier/);
-    expect(project.operations.at(-1)?.params.cutSide).toBe("outer");
+    expect(project.operations).toHaveLength(5);
+    expect(project.operations.some((operation) => operation.kind === "cutout")).toBe(false);
+    expect(project.operations.some((operation) => operation.id === legacyCut.id)).toBe(false);
+    expect(project.layers.some((layer) => layer.kind === "outline")).toBe(true);
     expect(new Set(project.operations.map((operation) => operation.side))).toEqual(new Set(["top"]));
   });
 
@@ -297,8 +300,8 @@ describe("P2 perçage, découpe et lot d’usinage", () => {
       ),
       xs = cut.flatMap((segment) => [segment.from.x, segment.to.x]);
     expect(result.passes).toBe(4);
-    expect(Math.min(...xs)).toBeCloseTo(6.5, 2);
-    expect(Math.max(...xs)).toBeCloseTo(67.5, 2);
+    expect(Math.min(...xs)).toBeCloseTo(9.5, 2);
+    expect(Math.max(...xs)).toBeCloseTo(70.5, 2);
     expect(result.cam.analysis.minZ).toBe(-1.7);
     expect(
       cut.some(
@@ -327,17 +330,19 @@ describe("P2 perçage, découpe et lot d’usinage", () => {
     expect(result.cam.warnings.join(" ")).toMatch(/Bride gauche/);
   });
 
-  it("dégage optionnellement le cuivre hors de la marge protégée", () => {
+  it("bloque le dégagement qui atteint la marge de la plaque physique", () => {
     const project = coupon(),
       operation = add(project, "clear", "top");
     operation.params.depth = 0.08;
+    project.manufacturing.probeMargin = 15;
     operation.params.clearMargin = 0.3;
     operation.params.stepOver = 0.5;
     const result = calculateWorkshop(project, operation.id);
     expect(result.operationKind).toBe("clear");
     expect(result.swept.length).toBeGreaterThan(0);
     expect(result.geometryReport.join(" ")).toMatch(/boucle/);
-    expect(result.cam.exportAllowed).toBe(true);
+    expect(result.cam.exportAllowed).toBe(false);
+    expect(result.cam.warnings.join(" ")).toMatch(/zone utile.*marge/);
   });
 
   it("produit un fichier indépendant par opération avec ordre, outils et consignes Z", () => {

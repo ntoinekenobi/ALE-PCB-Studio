@@ -82,6 +82,13 @@ export function interpolateHeight(map: HeightMap, x: number, y: number) {
   validateHeightMap(map);
   if (map.invalidatedReason)
     throw new Error(`Carte de hauteur invalidée : ${map.invalidatedReason}`);
+  // Snap floating-point roundoff at a measured boundary only (no extrapolation).
+  const snapBoundary = (value: number, axis: number[]) => {
+    if (Math.abs(value - axis[0]) <= 1e-9) return axis[0];
+    if (Math.abs(value - axis.at(-1)!) <= 1e-9) return axis.at(-1)!;
+    return value;
+  };
+  x = snapBoundary(x, map.x); y = snapBoundary(y, map.y);
   const xi = map.x.findIndex(
       (value, index) =>
         index < map.x.length - 1 && x >= value && x <= map.x[index + 1],

@@ -5,7 +5,7 @@ import fs from 'node:fs/promises'
 test('les cinq circuits, worker Vite réel et absence de requêtes externes',async({page})=>{
   const errors:string[]=[],external:string[]=[]
   page.on('pageerror',e=>errors.push(e.message))
-  page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:4173/'))external.push(r.url())})
+  page.on('request',r=>{if(new URL(r.url()).origin !== new URL(test.info().project.use.baseURL!).origin)external.push(r.url())})
   let workers=0;page.on('worker',()=>workers++)
   await page.goto('/?mode=qualification')
   await expect(page.getByRole('status',{name:'État du calcul'})).toHaveText('Calcul vérifié')
@@ -56,7 +56,7 @@ test('import réel de fichiers locaux et blocage des espaces inaccessibles',asyn
 test('calcul avec origines distantes bloquées et sans accès matériel',async({page,context})=>{
   await page.goto('/?mode=qualification');await expect(page.getByRole('status',{name:'État du calcul'})).toHaveText('Calcul vérifié')
   // All workers/assets are served locally. Block remote origins while leaving localhost available.
-  await context.route('**/*',route=>route.request().url().startsWith('http://127.0.0.1:4173/')?route.continue():route.abort())
+  await context.route('**/*',route=>new URL(route.request().url()).origin === new URL(test.info().project.use.baseURL!).origin?route.continue():route.abort())
   await page.getByLabel('Diamètre de l’extrémité',{exact:true}).fill('0.12')
   await page.getByRole('button',{name:'Calculer l’isolation'}).click()
   await expect(page.getByRole('status',{name:'État du calcul'})).toHaveText('Calcul vérifié')

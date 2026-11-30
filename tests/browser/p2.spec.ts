@@ -21,7 +21,7 @@ test("P2 coupon complet, perçage sans cycle fixe, découpe et ZIP multi-outil",
   await coupon(page);
   await expect(page.getByText("VUE DU CIRCUIT", { exact: true })).toBeVisible();
   await expect(page.locator(".layer-item")).toHaveCount(6);
-  await expect(page.locator(".operation-list > div")).toHaveCount(6);
+  await expect(page.locator(".operation-list > div")).toHaveCount(5);
   await expect(page.getByTestId("board-dimensions")).toHaveText(
     "60.000 × 40.000 mm",
   );
@@ -38,6 +38,9 @@ test("P2 coupon complet, perçage sans cycle fixe, découpe et ZIP multi-outil",
   await expect(page.locator(".bottom-panel pre")).not.toContainText("G83");
   await expect(page.locator(".bottom-panel pre")).toContainText("Z-1.7");
 
+  // Only an explicit technical action creates a cutout.
+  await page.getByLabel("Type de nouvelle opération").selectOption("cutout");
+  await page.getByLabel("Ajouter une isolation").click();
   await page
     .getByLabel("Opération sélectionnée")
     .selectOption({ label: "Découpe · coupon-Edge_Cuts.gbr" });

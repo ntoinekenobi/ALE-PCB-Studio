@@ -1,3 +1,5 @@
+import { addReturnToWorkOrigin } from "../gcode/return-origin";
+import { sameDrillDiameter } from "../project/drills";
 import {
   calculate,
   parseCopper,
@@ -47,6 +49,7 @@ import type {
 import { parseGerberJob } from "../project/detection";
 import {
   copperTransformLabel,
+  projectMirrorAxes,
   transformPoint,
   usefulWorkArea,
   workOrigin,
@@ -229,21 +232,9 @@ function operationMachine(op: Operation): MachineProfile {
   };
 }
 
-function sourceMirrorAxes(project: Project, source: Layer) {
-  const outline = project.layers.find((layer) => layer.kind === "outline");
-  const parsed = outline ? parseLayer(outline) : parseLayer(source);
-  return {
-    x:
-      project.manufacturing.mirrorAxisX ??
-      (parsed.bounds.minX + parsed.bounds.maxX) / 2,
-    y:
-      project.manufacturing.mirrorAxisY ??
-      (parsed.bounds.minY + parsed.bounds.maxY) / 2,
-  };
-}
-
-function operationTransform(project: Project, op: Operation, source: Layer) {
-  const axes = sourceMirrorAxes(project, source);
+function operationTransform(project: Project, op: Operation) {
+  const axes = projectMirrorAxes(project.layers, project.layers.filter((layer) =>
+    ["outline", "bottom", "top", "drill"].includes(layer.kind)).map(parseLayer), project.manufacturing);
   const origin = workOrigin(project.manufacturing);
   return {
     mirrorX:
@@ -303,6 +294,7 @@ function validateWorkspace(
   project: Project,
   analysis: ReturnType<typeof analyzeGcode>,
   toolRadius = 0,
+  operation?: Operation,
 ): string[] {
   const m = project.manufacturing;
   const area = usefulWorkArea(m);
@@ -315,7 +307,7 @@ function validateWorkspace(
     maxY = area.maxY;
   if (
     m.stockConfigured &&
-    analysis.segments.some((segment) => {
+    analysis.segments.filter((segment) => Math.min(segment.from.z, segment.to.z) < 0).some((segment) => {
       const margin =
         Math.min(segment.from.z, segment.to.z) < 0 ? toolRadius : 0;
       return [segment.from, segment.to].some(
@@ -327,7 +319,7 @@ function validateWorkspace(
       );
     })
   )
-    warnings.push("Trajectoire hors des dimensions de la plaque brute.");
+    warnings.push("Trajectoire hors de la zone utile de la plaque brute (dimensions et marge de fixation).");
   for (const zone of m.forbiddenZones)
     if (
       analysis.segments.some(
@@ -377,7 +369,7 @@ function finishResult(
       flipAxis: "x",
       date: "ALE PCB Studio",
     })[0],
-    gcode = `(${PROGRAM_HEADER})\n${file.text}`,
+    gcode = addReturnToWorkOrigin(`(${PROGRAM_HEADER})\n${file.text}`, op.params.safeZ),
     analysis = (() => {
       try {
         return analyzeGcode(gcode);
@@ -395,6 +387,7 @@ function finishResult(
       project,
       analysis,
       tool.geometry.diameter / 2,
+      op,
     ),
     bounds = board.bounds,
     boardArea = polygonSetArea(board.copper),
@@ -487,9 +480,10 @@ function calculateDrilling(
     throw new Error(
       "Une opération de perçage exige une couche Excellon et un foret, ou une fraise à coupe au centre explicitement sélectionnée.",
     );
-  if (Math.abs(tool.diameter - op.params.targetDiameter) > 0.005)
+  if (!sameDrillDiameter(tool.diameter, op.params.targetDiameter))
     throw new Error("Le diamètre du foret ne correspond pas au groupe de trous.");
   if (
+    project.manufacturing.stockThickness > 0 &&
     op.params.depth + 0.0001 <
     project.manufacturing.stockThickness + op.params.martyrPenetration
   )
@@ -497,11 +491,11 @@ function calculateDrilling(
       "La profondeur de perçage ne traverse pas la plaque avec la pénétration de martyr demandée.",
     );
   const geometry = parseLayer(source),
-    transform = operationTransform(project, op, source),
+    transform = operationTransform(project, op),
     holes = geometry.drills
       .filter(
         (hole) =>
-          Math.abs(hole.diameter - op.params.targetDiameter) <= 0.005,
+          sameDrillDiameter(hole.diameter, op.params.targetDiameter),
       )
       .map((hole) => ({ ...hole, ...transformPoint(hole, transform) }));
   if (!holes.length)
@@ -588,7 +582,7 @@ function calculateDrilling(
     transformedGeometry.copper,
     [
       `${holes.length} trou(s) Ø${tool.diameter.toFixed(3)} mm`,
-      `Profondeur ${op.params.depth.toFixed(3)} mm = plaque ${project.manufacturing.stockThickness.toFixed(3)} mm + martyr ${op.params.martyrPenetration.toFixed(3)} mm`,
+      `Profondeur de perçage : ${op.params.depth.toFixed(3)} mm sous Z0`,
       op.params.peckDepth > 0
         ? `Perçage par étapes de ${op.params.peckDepth.toFixed(3)} mm`
         : "Perçage direct sans étape intermédiaire",
@@ -639,7 +633,7 @@ function calculateCutout(
   if (source.kind !== "outline" || tool.kind !== "endmill")
     throw new Error("Une découpe exige un contour Edge.Cuts et une fraise cylindrique.");
   const rawPaths = closedOutlinePaths(source),
-    transform = operationTransform(project, op, source),
+    transform = operationTransform(project, op),
     transformed = rawPaths.map((path) =>
       path.map((point) => transformPoint(point, transform)),
     ),
@@ -736,7 +730,7 @@ function calculateClearing(
     throw new Error("Le dégagement exige une couche cuivre et une fraise cylindrique.");
   const outline = project.layers.find((layer) => layer.kind === "outline");
   if (!outline) throw new Error("Le dégagement de cuivre exige un contour Edge.Cuts.");
-  const transform = operationTransform(project, op, source),
+  const transform = operationTransform(project, op),
     copperRaw = parseLayer(source),
     copper = copperRaw.copper.map((polygon) => ({
       outer: polygon.outer.map((point) => transformPoint(point, transform)),
@@ -858,11 +852,11 @@ export function calculateWorkshop(
     sourceCoordinates: true,
     excludeOuterBoundary: true,
     machining: p,
-    transform: operationTransform(project, op, source),
+    transform: operationTransform(project, op),
   });
-  cam.gcode = `(${PROGRAM_HEADER})\n${productGcode(cam.gcode)}`;
+  cam.gcode = addReturnToWorkOrigin(`(${PROGRAM_HEADER})\n${productGcode(cam.gcode)}`, p.safeZ);
   cam.analysis = analyzeGcode(cam.gcode);
-  const workspaceWarnings = validateWorkspace(project, cam.analysis, diameter / 2);
+  const workspaceWarnings = validateWorkspace(project, cam.analysis, diameter / 2, op);
   cam.warnings.push(...workspaceWarnings);
   if (workspaceWarnings.length) cam.exportAllowed = false;
   const cuts = cam.analysis.segments.filter(

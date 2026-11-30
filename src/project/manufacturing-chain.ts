@@ -1,3 +1,4 @@
+import { ensurePcbDrills, sameDrillDiameter } from "./drills";
 import {
   createOperation,
   type Layer,
@@ -28,11 +29,70 @@ export function manufacturingOperationRank(
   return 5;
 }
 
+export function completeDrillingTools(project: Project, geometry: LayerGeometry[] = []): Project {
+  const diameters = [
+    ...geometry.flatMap((layer) => layer.drills.map((hole) => hole.diameter)),
+    ...project.operations.filter((operation) => operation.kind === "drill").map((operation) => operation.params.targetDiameter),
+  ];
+  const tools = ensurePcbDrills(project.tools, diameters);
+  const operations = project.operations.map((operation) => {
+    if (operation.kind !== "drill") return operation;
+    const current = tools.find((tool) => tool.id === operation.toolId);
+    if (current && (current.kind === "drill" || (current.kind === "endmill" && current.centerCutting)) &&
+      sameDrillDiameter(current.diameter, operation.params.targetDiameter)) return operation;
+    const exact = tools.find((tool) => tool.kind === "drill" && sameDrillDiameter(tool.diameter, operation.params.targetDiameter));
+    return exact ? { ...operation, toolId: exact.id } : operation;
+  });
+  return { ...project, tools, operations };
+}
+
+export function prepareDrillingOperations(
+  project: Project,
+  geometry: LayerGeometry[],
+  layerId?: string,
+): Operation[] {
+  const operations: Operation[] = [];
+  for (const layer of project.layers.filter((item) => item.kind === "drill")) {
+    if (layerId && layer.id !== layerId) continue;
+    const parsed = geometry.find((item) => item.id === layer.id);
+    const diameters = [
+      ...new Set(
+        (parsed?.drills ?? []).map((hole) =>
+          hole.diameter,
+        ),
+      ),
+    ].sort((left, right) => left - right);
+    for (const diameter of diameters) {
+      if (
+        project.operations.some(
+          (operation) =>
+            operation.kind === "drill" &&
+            operation.layerId === layer.id &&
+            sameDrillDiameter(operation.params.targetDiameter, diameter),
+        )
+      )
+        continue;
+      const operation = createOperation(
+        layer,
+        project.tools,
+        "drill",
+        diameter,
+      );
+      if (project.manufacturing.stockThickness > 0)
+        operation.params.depth = project.manufacturing.stockThickness + operation.params.martyrPenetration;
+      operation.name = `${isNpth(layer) ? "Perçage NPTH" : "Perçage PTH"} Ø${diameter.toFixed(3)} mm · ${layer.name}`;
+      operations.push(operation);
+    }
+  }
+  return operations;
+}
+
 export function prepareManufacturingChain(
   project: Project,
   geometry: LayerGeometry[],
 ): Operation[] {
-  const operations = [...project.operations];
+  // Edge.Cuts is a physical reference, never an automatic machining operation.
+  const operations = project.operations.filter((operation) => operation.kind !== "cutout");
   const copper = project.layers.find(
     (layer) => layer.kind === "top" || layer.kind === "bottom",
   );
@@ -44,72 +104,7 @@ export function prepareManufacturingChain(
     )
   )
     operations.push(createOperation(copper, project.tools, "isolation"));
-
-  for (const layer of project.layers.filter((item) => item.kind === "drill")) {
-    const parsed = geometry.find((item) => item.id === layer.id);
-    const diameters = [
-      ...new Set(
-        (parsed?.drills ?? []).map((hole) =>
-          Number(hole.diameter.toFixed(3)),
-        ),
-      ),
-    ];
-    for (const diameter of diameters) {
-      if (
-        operations.some(
-          (operation) =>
-            operation.kind === "drill" &&
-            operation.layerId === layer.id &&
-            Math.abs(operation.params.targetDiameter - diameter) < 0.005,
-        )
-      )
-        continue;
-      const operation = createOperation(
-        layer,
-        project.tools,
-        "drill",
-        diameter,
-      );
-      operation.params.depth =
-        project.manufacturing.stockThickness +
-        operation.params.martyrPenetration;
-      operation.name = `${isNpth(layer) ? "Perçage NPTH" : "Perçage PTH"} Ø${diameter.toFixed(3)} mm · ${layer.name}`;
-      operations.push(operation);
-    }
-  }
-
-  const outline = project.layers.find((layer) => layer.kind === "outline");
-  if (outline) {
-    const existingAll = operations.find(
-      (operation) =>
-        operation.kind === "cutout" &&
-        operation.layerId === outline.id &&
-        operation.params.cutSide === "all",
-    );
-    if (existingAll) {
-      existingAll.params = { ...existingAll.params, cutSide: "inner" };
-      existingAll.name = `Découpe intérieure · ${outline.name}`;
-    }
-    for (const side of ["inner", "outer"] as const) {
-      if (
-        operations.some(
-          (operation) =>
-            operation.kind === "cutout" &&
-            operation.layerId === outline.id &&
-            operation.params.cutSide === side,
-        )
-      )
-        continue;
-      const operation = createOperation(
-        outline,
-        project.tools,
-        "cutout",
-      );
-      operation.params = { ...operation.params, cutSide: side };
-      operation.name = `${side === "inner" ? "Découpe intérieure" : "Découpe extérieure · toujours en dernier"} · ${outline.name}`;
-      operations.push(operation);
-    }
-  }
+  operations.push(...prepareDrillingOperations(project, geometry));
 
   return synchronizeOperationSides(project.layers, operations).sort(
     (left, right) =>

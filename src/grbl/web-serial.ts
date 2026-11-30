@@ -28,6 +28,7 @@ export interface WebSerialOptions {
 const realtimeByte = (command: GrblRealtimeCommand) => {
   if (command === "reset") return new Uint8Array([0x18]);
   if (command === "jog-cancel") return new Uint8Array([0x85]);
+  if (command === "spindle-stop") return new Uint8Array([0x9e]);
   return new TextEncoder().encode(command);
 };
 

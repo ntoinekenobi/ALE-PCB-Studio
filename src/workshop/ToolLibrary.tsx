@@ -3,6 +3,7 @@ import type { ToolProfile } from "../project/model";
 import { uid } from "../project/model";
 import { validateTool } from "../project/validation";
 import { t } from "../i18n/fr";
+import { pcbDrill, sameDrillDiameter } from "../project/drills";
 export function ToolLibrary({
   tools,
   used,
@@ -15,6 +16,7 @@ export function ToolLibrary({
   const [draft, setDraft] = useState<ToolProfile | null>(null),
     [error, setError] = useState(""),
     [saving, setSaving] = useState(false);
+  const [drillDiameter, setDrillDiameter] = useState("1");
   const groups = [
     { label: "Mes outils", tools: tools.filter((tool) => tool.category === "my-tools" || (!tool.category && !tool.example)) },
   ];
@@ -35,6 +37,22 @@ export function ToolLibrary({
       <p className="notice">
         Les vitesses et profondeurs restent modifiables. Une fraise FishTail n’est pas automatiquement assimilée à un foret PCB.
       </p>
+      <form className="form-grid" onSubmit={(event) => {
+        event.preventDefault();
+        try {
+          const diameter = Number(drillDiameter.replace(",", "."));
+          const tool = pcbDrill(diameter);
+          const existing = tools.find((item) => item.kind === "drill" && sameDrillDiameter(item.diameter, diameter));
+          setDraft(existing ? { ...existing } : { ...tool, id: uid() });
+          setError("");
+        } catch (caught) { setError(caught instanceof Error ? caught.message : String(caught)); }
+      }}>
+        <label>Diamètre du foret (mm)
+          <input aria-label="Diamètre du foret à ajouter" inputMode="decimal" value={drillDiameter} onChange={(event) => setDrillDiameter(event.target.value)} />
+        </label>
+        <button disabled={saving}>Ajouter ou modifier ce foret</button>
+        <small>Ø0,1 à Ø3,2 mm par pas de 0,1 disponibles. Autres diamètres : saisie libre de 0,01 à 10 mm, ou ajout automatique depuis l’Excellon. Les paramètres restent modifiables.</small>
+      </form>
       <button
         onClick={() =>
           setDraft({

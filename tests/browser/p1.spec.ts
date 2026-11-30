@@ -17,11 +17,12 @@ async function demo(page: Page) {
 test("P1 atelier français, quatre couches alignées et capture réelle", async ({
   page,
 }) => {
+  const localOrigin = new URL(test.info().project.use.baseURL!).origin;
   const errors: string[] = [],
     remote: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("request", (r) => {
-    if (!r.url().startsWith("http://127.0.0.1:4173/")) remote.push(r.url());
+    if (new URL(r.url()).origin !== localOrigin) remote.push(r.url());
   });
   await page.setViewportSize({ width: 1600, height: 1120 });
   await demo(page);
@@ -205,7 +206,7 @@ test("P1 paramètres invalidants, simulation et rapport avant export", async ({
   expect(text).toContain("S9000");
 });
 
-test("P1 sauvegarde IndexedDB et restauration complète après rechargement", async ({
+test("P1 fichier projet et restauration complète après rechargement", async ({
   page,
 }) => {
   await demo(page);
@@ -221,15 +222,13 @@ test("P1 sauvegarde IndexedDB et restauration complète après rechargement", as
   await separator.focus();
   await page.keyboard.press("ArrowRight");
   await expect(separator).toHaveAttribute("aria-valuenow", "280");
-  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
-  await expect(page.getByRole("log")).toContainText(
-    "Projet enregistré localement",
-  );
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Enregistrer le projet", exact: true }).click();
+  const saved = await downloading;
   await page.reload();
-  await page
-    .getByRole("button", { name: "Ouvrir un projet", exact: true })
-    .click();
-  await page.getByRole("button", { name: /^Projet persistant P1/ }).click();
+  await page.getByRole("button", { name: "Ouvrir un projet", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Ouvrir un fichier .ale-pcb.json", exact: true })).toBeVisible();
+  await page.getByLabel("Importer une sauvegarde ALE", { exact: true }).setInputFiles((await saved.path())!);
   await expect(page.getByLabel("Nom du projet", { exact: true })).toHaveValue(
     "Projet persistant P1",
   );
@@ -263,7 +262,7 @@ test("P1 bibliothèque créer modifier dupliquer supprimer et persister", async 
   await expect(page.getByText("T01 · CncFraises PJ1D30EVOMAX", { exact: true })).toBeVisible();
   await expect(page.getByText("T02 · CncFraises FC2D1004FTEVO", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Modifier T01 · CncFraises PJ1D30EVOMAX", exact: true }).click();
-  await expect(page.getByLabel("Outil · Profondeur expérimentale", { exact: true })).toHaveValue("0.06");
+  await expect(page.getByLabel("Outil · Profondeur expérimentale", { exact: true })).toHaveValue("0.11");
   await page.getByLabel("Outil · Profondeur expérimentale", { exact: true }).fill("0.07");
   await page.getByRole("button", { name: "Enregistrer l’outil", exact: true }).click();
   await page.getByRole("button", { name: "Modifier T02 · CncFraises FC2D1004FTEVO", exact: true }).click();
@@ -316,10 +315,6 @@ test("P1 bibliothèque créer modifier dupliquer supprimer et persister", async 
     }),
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Fermer", exact: true }).click();
-  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
-  await expect(page.getByRole("log")).toContainText(
-    "Projet enregistré localement",
-  );
   await page.reload();
   await page
     .getByRole("button", { name: "Bibliothèque d’outils", exact: true })
@@ -336,7 +331,7 @@ test("P1 bibliothèque créer modifier dupliquer supprimer et persister", async 
   await page.getByRole("button", { name: "Annuler", exact: true }).click();
   await page.getByRole("button", { name: "Modifier T01 · CncFraises PJ1D30EVOMAX", exact: true }).click();
   await expect(page.getByLabel("Outil · Profondeur expérimentale", { exact: true })).toHaveValue("0.07");
-  await page.getByLabel("Outil · Profondeur expérimentale", { exact: true }).fill("0.06");
+  await page.getByLabel("Outil · Profondeur expérimentale", { exact: true }).fill("0.11");
   await page.getByRole("button", { name: "Enregistrer l’outil", exact: true }).click();
   await page.getByRole("button", { name: "Modifier T01 · CncFraises PJ1D30EVOMAX", exact: true }).click();
   await page.locator(".tool-table").evaluate(el=>{el.scrollTop=0});
@@ -350,21 +345,22 @@ test("P1 projet portable, round-trip et rejet version future", async ({
   await demo(page);
   await page.getByLabel("Nom du projet", { exact: true }).fill("Transfert ALE");
   await page.getByLabel("Angle total", { exact: true }).fill("60");
-  await page.getByRole("button", { name: "Paramètres", exact: true }).click();
   const downloading = page.waitForEvent("download");
   await page
-    .getByRole("button", { name: "Exporter le projet ALE", exact: true })
+    .getByRole("button", { name: "Enregistrer le projet", exact: true })
     .click();
   const saved = await downloading,
     content = await fs.readFile((await saved.path())!, "utf8");
+  expect(saved.suggestedFilename()).toBe("Transfert-ALE.ale-pcb.json");
   const json = JSON.parse(content);
   expect(json.layers).toHaveLength(4);
   expect(json.tools.find((t: { id: string }) => t.id === "cncfraises-pj1d30evomax").angle).toBe(60);
   expect(json.gcode).toBeUndefined();
-  await page.getByRole("button", { name: "Fermer", exact: true }).click();
   await page
     .getByRole("button", { name: "Nouveau projet", exact: true })
     .click();
+  await page.getByRole("button", { name: "Ouvrir un projet", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Ouvrir un fichier .ale-pcb.json", exact: true })).toBeVisible();
   await page
     .getByLabel("Importer une sauvegarde ALE", { exact: true })
     .setInputFiles({
@@ -417,7 +413,7 @@ test("P1 ambiguïtés explicites, collision inaccessible et export verrouillé",
     .getByRole("button", { name: "Calculer les trajectoires", exact: true })
     .click();
   await expect(status(page)).toHaveText("Export bloqué");
-  await expect(page.getByRole("alert")).toContainText("Erreurs géométriques");
+  await expect(page.getByRole("alert")).toContainText("zone(s) inaccessible(s) ou espacement(s) insuffisant(s)");
   await expect(
     page.getByRole("button", { name: "Exporter le G-Code GRBL", exact: true }),
   ).toBeDisabled();
@@ -541,7 +537,7 @@ test("sélectionne T01 sur un Gerber utilisateur importé seul et invalide le ca
   await expect(
     page.getByLabel("Diamètre de l’extrémité", { exact: true }),
   ).toHaveValue("0.1");
-  await expect(page.getByLabel("Profondeur de gravure", { exact: true })).toHaveValue("0.06");
+  await expect(page.getByLabel("Profondeur de gravure", { exact: true })).toHaveValue("0.11");
   await expect(page.getByLabel("Vitesse d’avance", { exact: true })).toHaveValue("100");
   await expect(page.getByLabel("Vitesse de plongée", { exact: true })).toHaveValue("30");
 
@@ -636,7 +632,7 @@ test("un Gerber renommé crée son isolation dès que son rôle B.Cu est identif
   await expect(page.getByLabel("Couche de l’opération")).toHaveValue(/.+/);
 });
 
-test("prépare un vrai jeu simple face importé dans un référentiel commun jusqu’à la découpe extérieure", async ({ page }) => {
+test("importe Edge.Cuts comme référence sans créer de découpe dans la fabrication", async ({ page }) => {
   await page.goto("/");
   const p2 = (name: string) => path.resolve("public/fixtures/p2", name);
   await page.getByLabel("Importer Gerber et Excellon", { exact: true }).setInputFiles([
@@ -646,14 +642,15 @@ test("prépare un vrai jeu simple face importé dans un référentiel commun jus
     { name: "Carte-Edge_Cuts.gbr", mimeType: "text/plain", buffer: await fs.readFile(p2("coupon-Edge_Cuts.gbr")) },
   ]);
   await page.getByLabel("Rôle Cuivre_CNC.gbr").selectOption("bottom");
-  await page.getByRole("button", { name: "Préparer toute la fabrication", exact: true }).click();
-  await expect(page.locator(".operation-list > div")).toHaveCount(7, { timeout: 20_000 });
+  await page.getByRole("button", { name: "Préparer la gravure et les perçages", exact: true }).click();
+  await expect(page.locator(".operation-list > div")).toHaveCount(5, { timeout: 20_000 });
   const operations = page.locator(".operation-list > div");
   await expect(operations.nth(0)).toContainText("Isolation");
   await expect(operations.nth(1)).toContainText("Perçage PTH");
   await expect(operations.nth(4)).toContainText("Perçage NPTH");
-  await expect(operations.nth(5)).toContainText("Découpe intérieure");
-  await expect(operations.nth(6)).toContainText("Découpe extérieure · toujours en dernier");
+  await expect(operations).not.toContainText(["Découpe"]);
+  await expect(page.getByLabel("Rôle Carte-Edge_Cuts.gbr")).toHaveValue("outline");
+  await expect(page.getByLabel("Type de nouvelle opération").locator('option[value="cutout"]')).toHaveCount(0);
   await expect(operations.nth(0)).toContainText(/trajectoire.*prête/);
   await expect(operations.nth(1)).toContainText(/trou.*prête/);
 });
@@ -662,8 +659,9 @@ test("P1 calcul local sans origines distantes, interface étroite sans débordem
   page,
   context,
 }) => {
+  const localOrigin = new URL(test.info().project.use.baseURL!).origin;
   await context.route("**/*", (route) =>
-    route.request().url().startsWith("http://127.0.0.1:4173/")
+    new URL(route.request().url()).origin === localOrigin
       ? route.continue()
       : route.abort(),
   );
@@ -677,12 +675,44 @@ test("P1 calcul local sans origines distantes, interface étroite sans débordem
   ).toHaveCount(0);
 });
 
-test('P1 erreur IndexedDB signalée, transaction annulée et reprise de sauvegarde',async({page})=>{
- await demo(page);await page.getByLabel('Nom du projet',{exact:true}).fill('Test transaction locale')
- await page.evaluate(()=>{const original=IDBObjectStore.prototype.put;let count=0;IDBObjectStore.prototype.put=function(...args:Parameters<IDBObjectStore['put']>){count++;if(count===2){IDBObjectStore.prototype.put=original;throw new DOMException('Quota de test','QuotaExceededError')}return original.apply(this,args)}})
- await page.getByRole('button',{name:'Enregistrer',exact:true}).click()
- await expect(page.getByRole('log')).toContainText('Sauvegarde refusée')
- await expect(page.getByText('Modifications non enregistrées',{exact:true})).toBeVisible()
- await page.getByRole('button',{name:'Ouvrir un projet',exact:true}).click();await expect(page.getByText('Aucun projet enregistré.',{exact:true})).toBeVisible();await page.getByRole('button',{name:'Fermer',exact:true}).click()
- await page.getByRole('button',{name:'Enregistrer',exact:true}).click();await expect(page.getByRole('log')).toContainText('Projet enregistré localement')
-})
+test("P1 le fichier projet s’enregistre même si IndexedDB est indisponible", async ({ page }) => {
+  await demo(page);
+  await page.getByLabel("Nom du projet", { exact: true }).fill("Projet hors base locale");
+  await page.evaluate(() => {
+    indexedDB.open = () => { throw new DOMException("Base de test indisponible"); };
+  });
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Enregistrer le projet", exact: true }).click();
+  expect((await downloading).suggestedFilename()).toBe("Projet-hors-base-locale.ale-pcb.json");
+});
+
+
+test("la bibliothèque expose les forets courants et accepte un diamètre libre", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Bibliothèque d’outils", exact: true }).click();
+  for (const diameter of ["0,9", "1", "1,1", "2,2"]) {
+    await expect(page.getByRole("button", { name: `Modifier Foret PCB Ø${diameter} mm`, exact: true })).toBeAttached();
+  }
+  await page.getByLabel("Diamètre du foret à ajouter").fill("0,35");
+  await page.getByRole("button", { name: "Ajouter ou modifier ce foret", exact: true }).click();
+  await expect(page.getByLabel("Nom de l’outil", { exact: true })).toHaveValue("Foret PCB Ø0,35 mm");
+  await page.getByRole("button", { name: "Enregistrer l’outil", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Modifier Foret PCB Ø0,35 mm", exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Bibliothèque d’outils", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Modifier Foret PCB Ø0,35 mm", exact: true })).toBeAttached();
+});
+
+test("l’Excellon crée le foret exact pour chaque diamètre intermédiaire", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Importer Gerber et Excellon", { exact: true }).setInputFiles({
+    name: "Diametres-libres.drl", mimeType: "text/plain",
+    buffer: Buffer.from("M48\nMETRIC,TZ\nT01C0.35\nT02C4.25\n%\nT01\nX10.0Y10.0\nT02\nX20.0Y20.0\nM30\n"),
+  });
+  await expect(page.locator(".operation-list > div")).toHaveCount(2);
+  await expect(page.getByTestId("selected-operation-tool")).toContainText("Foret PCB Ø0,35 mm");
+  await page.getByRole("button", { name: /Sélectionner Perçage.*Ø4\.250/ }).click();
+  await page.getByRole("button", { name: "Calculer les trajectoires", exact: true }).click();
+  await expect(page.getByTestId("selected-operation-tool")).toContainText("Foret PCB Ø4,25 mm");
+  await expect(status(page)).toHaveText("Calcul vérifié");
+});

@@ -9,10 +9,10 @@ async function openMachineWithCoupon(page: import("@playwright/test").Page) {
   await expect(page.getByText("MACHINE VIRTUELLE", { exact: true })).toBeVisible();
 }
 
-test("P3 analyse et simule successivement les six programmes P2", async ({ page }) => {
+test("P3 analyse et simule successivement les cinq programmes P2", async ({ page }) => {
   await page.setViewportSize({ width: 1800, height: 1200 });
   await openMachineWithCoupon(page);
-  await expect(page.getByLabel("Programme G-Code analysé").locator("option")).toHaveCount(6);
+  await expect(page.getByLabel("Programme G-Code analysé").locator("option")).toHaveCount(5);
   await expect(page.getByText("Analyse compatible", { exact: true })).toBeVisible();
   await expect(page.getByText(/0 erreur\(s\)/)).toBeVisible();
   await page.getByLabel("Enchaîner uniquement la simulation").check();

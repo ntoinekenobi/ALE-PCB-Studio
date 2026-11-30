@@ -4,7 +4,7 @@ import {
   createOperation,
   DEFAULT_PARAMS,
   isToolCompatibleWithOperation,
-  mergeCncFraisesTools,
+  mergeWorkshopTools,
   newProject,
   operationFingerprint,
   projectPhysicalFingerprint,
@@ -28,12 +28,12 @@ import { detectKind, detectKinds } from "./project/detection";
 import {
   decodeProject,
   encodeProject,
-  validateProject,
 } from "./project/validation";
 import * as storage from "./project/storage";
 import { simulationPosition } from "./project/simulation";
 import {
   copperTransformLabel,
+  outlineInWorkCoordinates,
   singleCopperSide,
   synchronizeOperationSides,
   type CopperTransform,
@@ -44,7 +44,7 @@ import { Modal } from "./workshop/Modal";
 import { ToolLibrary } from "./workshop/ToolLibrary";
 import { kindLabel, t } from "./i18n/fr";
 import { makeZip } from "./project/zip";
-import { prepareManufacturingChain } from "./project/manufacturing-chain";
+import { completeDrillingTools, prepareDrillingOperations, prepareManufacturingChain } from "./project/manufacturing-chain";
 import {
   MachineWorkspace,
   type MachineProgramInput,
@@ -66,6 +66,13 @@ type OperationSummary = {
 type ExecutionState = "pending" | "completed" | "failed" | "interrupted";
 type Dialog = "open" | "tools" | "settings" | null;
 const textError = (e: unknown) => (e instanceof Error ? e.message : String(e));
+function drillingOperation(project: Project, layerId: string) {
+  const drills = project.operations.filter((operation) => operation.kind === "drill" && operation.layerId === layerId);
+  return drills.find((operation) =>
+    project.tools.some((tool) => tool.id === operation.toolId &&
+      isToolCompatibleWithOperation(tool, "drill") &&
+      Math.abs(tool.diameter - operation.params.targetDiameter) < 0.005)) ?? drills[0];
+}
 const machiningLabels: Record<keyof Machining, string> = {
   depth: "Profondeur de gravure",
   passes: "Nombre de passes",
@@ -129,8 +136,7 @@ export default function App() {
     [dirty, setDirty] = useState(false),
     [busy, setBusy] = useState<
       "import" | "calculate" | "package" | null
-    >(null),
-    [saving, setSaving] = useState(false);
+    >(null);
   const [calculated, setCalculated] = useState<{
       fingerprint: string;
       value: WorkshopResult;
@@ -212,14 +218,15 @@ export default function App() {
         if (!active) return;
         library.current = tools ?? seedTools();
         if (tools === null) await storage.saveTools(library.current);
-        if (revision.current === 0) {
-          const next = {
-            ...current.current,
-            tools: structuredClone(library.current),
-          };
-          current.current = next;
-          setProject(next);
-        }
+        const next = completeDrillingTools({
+          ...current.current,
+          tools: revision.current === 0
+            ? structuredClone(library.current)
+            : mergeWorkshopTools(current.current.tools),
+        });
+        current.current = next;
+        setProject(next);
+        if (machineOpen) void preparePrograms(next, false, true);
       })
       .catch((e) => {
         if (active)
@@ -268,6 +275,7 @@ export default function App() {
     autoCalculate = false,
     restored = false,
     addOperations = true,
+    preferredDrillLayerId?: string,
   ) {
     invalidate();
     const ticket = job.current;
@@ -282,7 +290,8 @@ export default function App() {
         layers: next.layers,
       });
       if (ticket !== job.current) return;
-      let ops = [...next.operations];
+      next = completeDrillingTools(next, parsed.geometry);
+      let ops = next.operations.filter((operation) => operation.kind !== "cutout");
       for (const layer of parsed.layers)
         if (
           addOperations &&
@@ -291,14 +300,24 @@ export default function App() {
           next.tools.length
         )
           ops.push(createOperation(layer, next.tools));
+      if (addOperations)
+        ops.push(...prepareDrillingOperations({ ...next, layers: parsed.layers, operations: ops }, parsed.geometry));
       ops = synchronizeOperationSides(parsed.layers, ops);
+      const drillingLayer = preferredDrillLayerId ??
+        (!parsed.layers.some((layer) => layer.visible && (layer.kind === "top" || layer.kind === "bottom"))
+          ? parsed.layers.find((layer) => layer.visible && layer.kind === "drill")?.id
+          : undefined);
+      const preferredDrill = addOperations && drillingLayer
+        ? drillingOperation({ ...next, operations: ops }, drillingLayer)
+        : undefined;
       const ready = {
         ...current.current,
         layers: parsed.layers,
+        tools: next.tools,
         operations: ops,
-        selectedOperation: ops.some((o) => o.id === next.selectedOperation)
+        selectedOperation: preferredDrill?.id ?? (ops.some((o) => o.id === next.selectedOperation)
           ? next.selectedOperation
-          : (ops[0]?.id ?? ""),
+          : (ops[0]?.id ?? "")),
       };
       replace(ready, !restored);
       if (restored) setDirty(false);
@@ -310,7 +329,9 @@ export default function App() {
         parsed.issues.length ? "warning" : "info",
       );
       parsed.issues.forEach((i) => notify(`${i.file} : ${i.message}`, "error"));
-      if (autoCalculate && !parsed.issues.length && ready.selectedOperation)
+      if (machineOpen && addOperations)
+        void preparePrograms(ready, false, true, parsed.geometry);
+      else if ((autoCalculate || preferredDrill) && !parsed.issues.length && ready.selectedOperation)
         void calculate(ready);
     } catch (e) {
       if (ticket === job.current) {
@@ -362,7 +383,9 @@ export default function App() {
             kind: detected.get(layer.name) ?? layer.kind,
           };
       }
-      await parse({ ...current.current, layers: next });
+      const importedLayers = next.filter((layer) => incomingNames.has(layer.name));
+      const preferredDrill = importedLayers.every((layer) => layer.kind === "drill") ? importedLayers[0] : undefined;
+      await parse({ ...current.current, layers: next }, false, false, true, preferredDrill?.id);
     } catch (e) {
       if (ticket === job.current) {
         setBusy(null);
@@ -453,15 +476,13 @@ export default function App() {
       };
       const top = layers.find((layer) => layer.kind === "top")!,
         drill = layers.find((layer) => layer.name === "coupon-PTH.drl")!,
-        npth = layers.find((layer) => layer.name === "coupon-NPTH.drl")!,
-        outline = layers.find((layer) => layer.kind === "outline")!;
+        npth = layers.find((layer) => layer.name === "coupon-NPTH.drl")!;
       next.operations = [
         createOperation(top, next.tools, "isolation"),
         ...[0.8, 1, 1.2].map((diameter) =>
           createOperation(drill, next.tools, "drill", diameter),
         ),
         createOperation(npth, next.tools, "drill", 3.2),
-        createOperation(outline, next.tools, "cutout"),
       ];
       next.selectedOperation = next.operations[0].id;
       await parse(next, true, false, false);
@@ -475,6 +496,10 @@ export default function App() {
   async function calculate(p = current.current) {
     const selected = p.operations.find((o) => o.id === p.selectedOperation);
     if (!selected) return;
+    if (!developerMode && selected.kind === "cutout") {
+      notify("Edge.Cuts est une référence physique : aucune découpe n’est préparée.", "warning");
+      return;
+    }
     invalidate();
     const ticket = job.current,
       key = operationFingerprint(p, selected);
@@ -511,6 +536,7 @@ export default function App() {
           (candidate) => candidate.id === selected.toolId,
         );
         const refreshedProgram: MachineProgramInput = {
+          boardOutline: outlineInWorkCoordinates(p.layers, geometry, p.manufacturing, selected.side),
           operationId: selected.id,
           operationName: selected.name,
           name: value.programName,
@@ -552,7 +578,15 @@ export default function App() {
     } catch (e) {
       if (ticket === job.current) {
         setBusy(null);
-        notify(textError(e), "error");
+        const reason = textError(e);
+        setOperationSummaries((summaries) => ({ ...summaries, [selected.id]: { fingerprint: key, ready: false, pathCount: 0, estimatedSeconds: 0, error: reason } }));
+        if (machineOpen) setMachinePrograms((programs) => [...programs.filter((item) => item.operationId !== selected.id), {
+          operationId: selected.id, operationName: selected.name, name: selected.name,
+          text: "", kind: selected.kind, toolId: selected.toolId,
+          toolName: p.tools.find((item) => item.id === selected.toolId)?.name,
+          targetDiameter: selected.params.targetDiameter, blockedReason: reason,
+        }]);
+        notify(reason, "error");
       }
     }
   }
@@ -585,24 +619,16 @@ export default function App() {
       ),
     }));
   }
-  async function save() {
-    setSaving(true);
-    const before = revision.current,
-      snapshot = { ...current.current, updatedAt: new Date().toISOString() };
+  function downloadProject() {
+    const snapshot = { ...current.current, updatedAt: new Date().toISOString() };
     try {
-      validateProject(snapshot);
-      await storage.saveProject(snapshot);
-      library.current = structuredClone(snapshot.tools);
-      if (before === revision.current) {
-        replace(snapshot, false);
-        setDirty(false);
-        setHasSaved(true);
-      }
-      notify(t("saveOk"));
+      download(`${fileStem(snapshot.name)}.ale-pcb.json`, encodeProject(snapshot));
+      replace(snapshot, false);
+      setDirty(false);
+      setHasSaved(true);
+      notify(t("downloadProjectOk"));
     } catch (e) {
-      notify(`Sauvegarde refusée : ${textError(e)}`, "error");
-    } finally {
-      setSaving(false);
+      notify(`Téléchargement du projet impossible : ${textError(e)}`, "error");
     }
   }
   async function openList() {
@@ -617,7 +643,7 @@ export default function App() {
   async function openSaved(id: string) {
     if (!mayDiscard()) return;
     try {
-      const stored = await storage.loadProject(id), p = { ...stored, tools: mergeCncFraisesTools(stored.tools) };
+      const stored = await storage.loadProject(id), p = { ...stored, tools: mergeWorkshopTools(stored.tools) };
       setDialog(null);
       await parse(p, false, true, false);
     } catch (e) {
@@ -628,12 +654,10 @@ export default function App() {
     if (!mayDiscard()) return;
     try {
       if (file.size > 24_000_000) throw new Error("Projet supérieur à 24 Mo");
-      const decoded = decodeProject(await file.text()), p = { ...decoded, tools: mergeCncFraisesTools(decoded.tools) };
+      const decoded = decodeProject(await file.text()), p = { ...decoded, tools: mergeWorkshopTools(decoded.tools) };
       setDialog(null);
-      await parse(p, false, false, false);
-      notify(
-        "Projet ALE importé. Enregistrez-le pour le conserver sur ce navigateur.",
-      );
+      await parse(p, false, true, false);
+      notify("Fichier projet ouvert.");
     } catch (e) {
       notify(`Projet refusé : ${textError(e)}`, "error");
     }
@@ -660,6 +684,37 @@ export default function App() {
         : (operations[0]?.id ?? ""),
     });
   }
+  function selectDrillFile(layerId: string) {
+    const p = current.current;
+    const existing = drillingOperation(p, layerId);
+    const layers = p.layers.map((layer) => layer.id === layerId ? { ...layer, visible: true } : layer);
+    if (existing) {
+      edit((value) => ({ ...value, layers, selectedOperation: existing.id }), false);
+      return;
+    }
+    const operations = synchronizeOperationSides(layers, [
+      ...p.operations, ...prepareDrillingOperations(p, geometry, layerId),
+    ]);
+    const drill = drillingOperation({ ...p, operations }, layerId);
+    if (!drill) {
+      notify("Aucun diamètre de perçage exploitable dans ce fichier.", "warning");
+      return;
+    }
+    edit((value) => ({ ...value, layers, operations, selectedOperation: drill.id }));
+  }
+  function setLayerVisibility(id: string, visible: boolean) {
+    edit((p) => {
+      const layers = p.layers.map((layer) => layer.id === id ? { ...layer, visible } : layer);
+      const selected = p.operations.find((operation) => operation.id === p.selectedOperation);
+      const selectedLayer = layers.find((layer) => layer.id === selected?.layerId);
+      const visibleCopper = layers.some((layer) => layer.visible && (layer.kind === "top" || layer.kind === "bottom"));
+      const visibleDrill = layers.find((layer) => layer.visible && layer.kind === "drill");
+      const drill = !visibleCopper && !selectedLayer?.visible && visibleDrill
+        ? drillingOperation(p, visibleDrill.id)
+        : undefined;
+      return { ...p, layers, selectedOperation: drill?.id ?? p.selectedOperation };
+    }, false);
+  }
   function addOperation(kind: OperationKind = newOperationKind) {
     const p = current.current,
       layer = p.layers.find((candidate) =>
@@ -681,50 +736,7 @@ export default function App() {
       return;
     }
     if (kind === "drill") {
-      const operations = p.layers
-        .filter((candidate) => candidate.kind === "drill")
-        .flatMap((drillLayer) => {
-          const drillGeometry = geometry.find(
-              (item) => item.id === drillLayer.id,
-            ),
-            diameters = [
-              ...new Set(
-                (drillGeometry?.drills ?? []).map((hole) =>
-                  Number(hole.diameter.toFixed(3)),
-                ),
-              ),
-            ];
-          return diameters
-            .filter(
-              (diameter) =>
-                !p.operations.some(
-                  (operation) =>
-                    operation.kind === "drill" &&
-                    operation.layerId === drillLayer.id &&
-                    Math.abs(operation.params.targetDiameter - diameter) <
-                      0.005,
-                ),
-            )
-            .map((diameter) =>
-              createOperation(drillLayer, p.tools, "drill", diameter),
-            );
-        });
-      if (!p.layers.some((candidate) => candidate.kind === "drill")) {
-        notify("Aucun diamètre de perçage exploitable.", "warning");
-        return;
-      }
-      if (!operations.length) {
-        notify("Tous les diamètres de ce fichier ont déjà une opération.");
-        return;
-      }
-      edit((project) => ({
-        ...project,
-        operations: synchronizeOperationSides(project.layers, [
-          ...project.operations,
-          ...operations,
-        ]),
-        selectedOperation: operations[0].id,
-      }));
+      selectDrillFile(layer.id);
       return;
     }
     const operation = createOperation(layer, p.tools, kind);
@@ -745,7 +757,10 @@ export default function App() {
     try {
       const bundle = await worker.current.run<ManufacturingPackage>({
         type: "package",
-        project: current.current,
+        project: developerMode ? current.current : {
+          ...current.current,
+          operations: current.current.operations.filter((operation) => operation.kind !== "cutout"),
+        },
       });
       if (ticket !== job.current) return;
       const projectText = encodeProject(current.current),
@@ -778,6 +793,7 @@ export default function App() {
     preparedProject = current.current,
     openAfter = false,
     silent = false,
+    projectGeometry = geometry,
   ) {
     stop();
     const ticket = job.current;
@@ -786,7 +802,7 @@ export default function App() {
     const summaries: Record<string, OperationSummary> = {
       ...operationSummaries,
     };
-    for (const operation of preparedProject.operations) {
+    for (const operation of preparedProject.operations.filter((item) => developerMode || item.kind !== "cutout")) {
       const fingerprint = operationFingerprint(preparedProject, operation);
       const selectedTool = preparedProject.tools.find(
         (candidate) => candidate.id === operation.toolId,
@@ -816,6 +832,7 @@ export default function App() {
             : value.cam.warnings[0] ?? "Contrôle géométrique bloquant",
         };
         programs.push({
+          boardOutline: outlineInWorkCoordinates(preparedProject.layers, projectGeometry, preparedProject.manufacturing, operation.side),
           operationId: operation.id,
           operationName: operation.name,
           name: value.programName,
@@ -1022,7 +1039,7 @@ export default function App() {
               ? t("dirty")
               : hasSaved
                 ? t("saved")
-                : "Projet local non enregistré"}
+                : "Projet non enregistré"}
           </span>
         </div>
         <div className="mode-pill">
@@ -1038,33 +1055,24 @@ export default function App() {
             <button
               key={key}
               className={key === "save" ? "command-save" : ""}
-              disabled={key === "save" && saving}
+              title={key === "save" ? "Télécharger un fichier .ale-pcb.json" : undefined}
+              disabled={key === "save" && busy === "import"}
               onClick={() => {
                 if (key === "new") makeNew();
                 if (key === "open") void openList();
-                if (key === "save") void save();
+                if (key === "save") downloadProject();
                 if (key === "import") filesInput.current?.click();
                 if (key === "settings") setDialog("settings");
               }}
             >
-              {key === "save" && saving
-                ? "Enregistrement…"
-                : key === "import"
-                  ? "Importer Gerber"
-                  : t(key)}
+              {key === "import" ? "Importer Gerber" : t(key)}
             </button>
           ))}
-          <button
-            className={machineOpen ? "machine-nav-active" : ""}
-            disabled={!!busy}
-            onClick={() =>
-              machineOpen
-                ? setMachineOpen(false)
-                : (setMachineTechnical(false), void openMachineWorkspace())
-            }
-          >
-            Connexion CNC
-          </button>
+          {!machineOpen && (
+            <button disabled={!!busy} onClick={() => void openMachineWorkspace()}>
+              Connexion CNC
+            </button>
+          )}
         </div>
         <span>{t("localOnly")}</span>
       </nav>
@@ -1121,19 +1129,7 @@ export default function App() {
                     type="checkbox"
                     aria-label={`Visibilité ${layer.name}`}
                     checked={layer.visible}
-                    onChange={(e) =>
-                      edit(
-                        (p) => ({
-                          ...p,
-                          layers: p.layers.map((l) =>
-                            l.id === layer.id
-                              ? { ...l, visible: e.target.checked }
-                              : l,
-                          ),
-                        }),
-                        false,
-                      )
-                    }
+                    onChange={(e) => setLayerVisibility(layer.id, e.target.checked)}
                   />
                   <span className={`layer-dot ${layer.kind}`} />
                   <span title={layer.name}>{layer.name}</span>
@@ -1180,6 +1176,9 @@ export default function App() {
                   <span>
                     {geometry.find((g) => g.id === layer.id)?.units ?? "—"} → mm
                   </span>
+                  {layer.kind === "drill" && <button disabled={!!busy} onClick={() => selectDrillFile(layer.id)}>
+                    Percer ce fichier
+                  </button>}
                 </div>
                 {issues
                   .filter((i) => i.file === layer.name)
@@ -1203,7 +1202,7 @@ export default function App() {
               <option value="isolation">Isolation</option>
               <option value="clear">Dégagement cuivre</option>
               <option value="drill">Perçages par diamètre</option>
-              <option value="cutout">Découpe</option>
+              {developerMode && <option value="cutout">Découpe (outil technique)</option>}
             </select>
             <button
               className="icon-button"
@@ -1218,7 +1217,7 @@ export default function App() {
             disabled={!!busy || !project.layers.some((layer) => layer.kind === "top" || layer.kind === "bottom")}
             onClick={() => void prepareCompleteManufacturing()}
           >
-            Préparer toute la fabrication
+            Préparer la gravure et les perçages
           </button>
           <div className="operation-list">
             {project.operations.map((o, index) => {
@@ -1304,7 +1303,7 @@ export default function App() {
           <a className="lab-link" href="?mode=qualification">
             {t("lab")} ↗
           </a>
-          <button
+          {!machineOpen && <button
             className="full-width"
             onClick={() => {
               setMachineTechnical(true);
@@ -1312,7 +1311,7 @@ export default function App() {
             }}
           >
             Ouvrir le simulateur technique
-          </button>
+          </button>}
           </details>}
         </aside>
         <div
@@ -1672,7 +1671,7 @@ export default function App() {
                       ? [
                           "targetDiameter",
                           "depth",
-                          "martyrPenetration",
+                          ...(project.manufacturing.stockThickness > 0 ? ["martyrPenetration"] : []),
                           "peckDepth",
                           "feedZ",
                           "spindle",
@@ -1699,16 +1698,16 @@ export default function App() {
                             "spindle",
                             "safeZ",
                           ]
-                ) as (keyof Machining)[]).map((key) => (
+                ) as (keyof Machining)[]).map((key) => {
+                  const label = key === "depth" && op.kind === "drill" ? "Profondeur de perçage" : machiningLabels[key];
+                  return (
                   <label className="field compact-field" key={key}>
                     <span>
-                      {machiningLabels[key]}
+                      {label}
                     </span>
                     <div className="number-field">
                       <input
-                        aria-label={
-                          machiningLabels[key]
-                        }
+                        aria-label={label}
                         type="number"
                         step={
                           key === "passes" ||
@@ -1758,7 +1757,7 @@ export default function App() {
                       </span>
                     </div>
                   </label>
-                ))}
+                );})}
               </fieldset>
               {op.kind === "cutout" && (
                 <label className="field">
@@ -1853,6 +1852,7 @@ export default function App() {
           embedded={!machineTechnical}
           initialPrograms={machinePrograms}
           selectedOperationId={project.selectedOperation}
+          onSelectOperation={(selectedOperation) => edit((value) => ({ ...value, selectedOperation }), false)}
           manufacturing={project.manufacturing}
           autoLevel={project.autoLevel}
           referenceFingerprint={projectPhysicalFingerprint(project)}
@@ -1956,12 +1956,12 @@ export default function App() {
         ))}
         {result && !result.cam.exportAllowed && (
           <div role="alert" className="error">
-            <strong>Erreurs géométriques : export bloqué.</strong>
-            <p>
+            <strong>Export bloqué.</strong>
+            {result.cam.problems.length > 0 && <p>
               {result.cam.problems.length} zone(s) inaccessible(s) ou
               espacement(s) insuffisant(s). Les repères rouges restent visibles
               sur le circuit.
-            </p>
+            </p>}
             {result.cam.problems.slice(0, 20).map((p, i) => (
               <p key={i}>
                 X {p.x.toFixed(3)} · Y {p.y.toFixed(3)} : espace{" "}
@@ -1970,7 +1970,7 @@ export default function App() {
               </p>
             ))}
             {result.cam.warnings.map((w, i) => (
-              <p key={i}>Diagnostic moteur : {w}</p>
+              <p key={i}>Motif : {w}</p>
             ))}
           </div>
         )}
@@ -2029,7 +2029,7 @@ export default function App() {
             onChange={async (tools) => {
               await storage.saveTools(tools);
               library.current = structuredClone(tools);
-              edit((p) => ({ ...p, tools }));
+              edit((p) => completeDrillingTools({ ...p, tools }));
               notify("Bibliothèque enregistrée localement.");
             }}
           />
@@ -2062,17 +2062,6 @@ export default function App() {
             Langue : français. Thème sombre. Les préférences sont enregistrées
             avec le projet.
           </p>
-          <button
-            onClick={() => {
-              download(
-                `${fileStem(project.name)}.ale-pcb.json`,
-                encodeProject(project),
-              );
-              notify("Projet ALE exporté.");
-            }}
-          >
-            Exporter le projet ALE
-          </button>
           <button
             disabled={!!busy || !project.operations.length || !!issues.length}
             onClick={() => void exportManufacturingPackage()}

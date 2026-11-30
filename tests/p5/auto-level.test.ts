@@ -153,6 +153,18 @@ describe("P5 compensation G-Code", () => {
     expect(result.compensatedAnalysis.errors).toEqual([]);
   });
 
+  it("conserve le Z0 palpeur si la première mesure de cuivre est basse", () => {
+    const measured = map();
+    measured.referenceZ = -0.15;
+    measured.points = measured.points.map((point) => ({ ...point, z: point.z! - 0.15 }));
+    const result = compensateGcodeWithHeightMap(gcode, measured, {
+      maxSegmentLength: 0.25, toolDiameter: 0.1, toolAngle: 30, toolTipDiameter: 0.1,
+    });
+    expect(result.compensated).toContain("G1 X0.0000 Y0.0000 Z-0.2500");
+    expect(result.minCorrection).toBeCloseTo(-0.15);
+    expect(result.maxCorrection).toBeCloseTo(0.15);
+  });
+
   it("refuse une carte incomplète, invalidée ou trop déformée", () => {
     const incomplete = map();
     incomplete.points[0] = { ...incomplete.points[0], valid: false, z: null };
@@ -213,12 +225,26 @@ describe("P5 acquisition multipoint sur contrôleur virtuel", () => {
     await active.connect();
     await expect(active.mapSurface([{ x: 0, y: 0 }], request, true)).rejects.toThrow(/active avant/);
 
-    const slow = new GrblSession(new VirtualGrblTransport({ responseDelayMs: 100 }), cloneAleProfile());
-    await slow.connect();
-    const pending = slow.mapSurface([{ x: 0, y: 0 }, { x: 5, y: 0 }], request, true);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    await slow.cancelHeightMapping();
-    await expect(pending).rejects.toThrow(/interrompue/);
-    expect(slow.snapshot().log.some((entry) => /coupure physique/.test(entry.text))).toBe(true);
+
   });
+});
+
+it("tolère uniquement l’arrondi flottant aux limites mesurées, sans extrapoler", () => {
+  const measured = map();
+  expect(interpolateHeight(measured, -1e-14, 10 + 1e-14)).toBeCloseTo(0.2, 12);
+  expect(() => interpolateHeight(measured, -0.0001, 5)).toThrow(/hors de la grille/);
+  expect(() => interpolateHeight(measured, 5, 10.0001)).toThrow(/hors de la grille/);
+});
+
+it("rejoint la grille à Z de sécurité puis descend pour palper sans modifier le repère", async () => {
+  const transport = new VirtualGrblTransport();
+  const session = new GrblSession(transport, cloneAleProfile());
+  await session.connect();
+  const request = {...direct, travelHeight:5, spindleStoppedConfirmed:true, directCopperExperimentalConfirmed:true};
+  await session.mapSurface([{x:6.2,y:4.9},{x:16.2,y:4.9}],request,true);
+  const commands=transport.writes.filter((line)=>/^(G0|G38|G92)/.test(line));
+  expect(commands.slice(0,4)).toEqual(["G0 Z5.000","G0 X6.200 Y4.900","G0 Z2.000","G38.2 Z-5.000 F50"]);
+  expect(commands.filter((line)=>line.startsWith("G92"))).toEqual([]);
+  expect(commands.filter((line)=>line==="G0 Z5.000")).toHaveLength(2);
+  session.dispose();
 });

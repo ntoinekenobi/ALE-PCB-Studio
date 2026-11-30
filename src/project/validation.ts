@@ -97,7 +97,7 @@ export function validateParams(value: unknown): Machining {
     stepDown: num(p.stepDown ?? DEFAULT_PARAMS.stepDown, 0.05, 2),
     targetDiameter: num(
       p.targetDiameter ?? DEFAULT_PARAMS.targetDiameter,
-      0.1,
+      0.01,
       10,
     ),
     martyrPenetration: num(

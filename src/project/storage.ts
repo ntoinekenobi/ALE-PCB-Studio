@@ -1,4 +1,4 @@
-import { mergeCncFraisesTools, type Project, type ToolProfile } from "./model";
+import { mergeWorkshopTools, type Project, type ToolProfile } from "./model";
 import {
   cloneAleProfile,
   cloneGenericProfile,
@@ -82,8 +82,8 @@ export async function loadTools(): Promise<ToolProfile[] | null> {
   if (v === undefined) return null;
   if (!Array.isArray(v) || v.length > 100)
     throw new Error("Bibliothèque locale invalide");
-  const stored = v.map(validateTool), merged = mergeCncFraisesTools(stored).map(validateTool);
-  if (merged.length !== stored.length)
+  const stored = v.map(validateTool), merged = mergeWorkshopTools(stored).map(validateTool);
+  if (JSON.stringify(merged) !== JSON.stringify(stored))
     await transact("preferences", "readwrite", (s) => s.put(merged, "tools"));
   return merged;
 }
